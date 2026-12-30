@@ -73,7 +73,7 @@ struct DocumentDetails: Equatable, Sendable {
 
 /// Bestimmt Dokumenttyp, Aussteller und Belegdatum: Regeln auf jedem Gerät, Apples Sprachmodell ergänzt, wo es läuft.
 enum DocumentReader {
-    /// Vom Nutzer bestätigte Aussteller, Schlüssel ist ein eindeutiges Merkmal aus dem Beleg (USt-IdNr., IBAN oder Internetadresse).
+    /// Vom Nutzer bestätigte Aussteller, Schlüssel ist ein Merkmal aus dem Beleg, siehe `IssuerMemory`.
     typealias KnownIssuers = [String: String]
 
     static func details(_ lines: [TextLine], known: KnownIssuers) async -> DocumentDetails {
@@ -94,8 +94,7 @@ enum DocumentReader {
         guard details.companies.isEmpty, current.count < 3 || !key.contains(current) && !current.contains(key) else { return (details.issuer, false) }
         let isForeign = ForeignWords.language(of: lines) != nil
         let places = lines.indices.filter { lines[$0].text.range(of: answer, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-        let isAddressee = places.contains { isRecipient(lines[$0], in: lines, isForeign: isForeign) || isAddressed($0, in: lines, isForeign: isForeign) }
-        return places.isEmpty || isAddressee ? (details.issuer, false) : (answer, false)
+        return places.isEmpty || places.contains { isAddressee($0, in: lines, isForeign: isForeign) } ? (details.issuer, false) : (answer, false)
     }
 
     static func rules(_ lines: [TextLine], known: KnownIssuers = [:], region: Locale.Region? = Locale.current.region) -> DocumentDetails {
@@ -235,8 +234,37 @@ enum DocumentReader {
         }
     }
 
+    /// Steht dort nach Beschriftung oder Lage der Empfänger?
+    static func isAddressee(_ index: Int, in lines: [TextLine], isForeign: Bool) -> Bool {
+        isRecipient(lines[index], in: lines, isForeign: isForeign) || isAddressed(index, in: lines, isForeign: isForeign)
+    }
+
+    /// Enthält der Text ein Wort für eine Belegart?
+    static func isKeyword(_ text: String, isForeign: Bool) -> Bool {
+        let lower = text.lowercased(), folded = ForeignWords.folded(text)
+        return DocumentType.allCases.contains { type in
+            type.germanKeywords.contains { lower.contains($0.0) } || type.englishKeywords.contains { wholeWord($0.0, in: lower) != nil }
+                || isForeign && (ForeignWords.keywords[type] ?? []).contains { ForeignWords.range(of: $0.0, in: folded) != nil }
+        }
+    }
+
+    /// Übernimmt den vom Nutzer bestätigten Namen in das Gelernte.
+    static func learn(_ issuer: String, from lines: [TextLine], into known: inout KnownIssuers) {
+        let isForeign = ForeignWords.language(of: lines) != nil, guess = guessedIssuer(lines).0
+        // Ein fälschlich genannter Empfänger steht auch auf den Belegen anderer Unternehmen und taugt nicht als Merkmal.
+        let isAddresseeName = guess.map { name in lines.indices.contains { lines[$0].text.contains(name) && isAddressee($0, in: lines, isForeign: isForeign) } } ?? false
+        IssuerMemory.learn(issuer, suggestion: isAddresseeName ? nil : guess, from: lines, into: &known)
+    }
+
+    /// Was der Nutzer bestätigt oder berichtigt hat, geht den Regeln vor.
     private static func issuer(_ lines: [TextLine], known: KnownIssuers) -> (String?, Bool, [String]) {
-        for key in fingerprints(lines) { if let name = known[key] { return (name, true, []) } }
+        if let name = IssuerMemory.name(for: lines, in: known) { return (name, true, []) }
+        let guess = guessedIssuer(lines)
+        if let hint = IssuerMemory.hint(for: lines, suggestion: guess.0, isSure: guess.1, in: known) { return (hint.name, hint.isSure, [hint.name]) }
+        return guess
+    }
+
+    private static func guessedIssuer(_ lines: [TextLine]) -> (String?, Bool, [String]) {
         let domains = fingerprints(lines).filter { $0.contains(".") }.map { simplified(String($0.split(separator: ".").first ?? "")) }
         let largest = lines.map(\.box.height).max() ?? 1, isForeignText = ForeignWords.language(of: lines) != nil
         var scores: [String: Double] = [:], unaddressed: Set<String> = [], names: [String: (text: String, height: CGFloat)] = [:]
@@ -284,13 +312,11 @@ enum DocumentReader {
                 && !isRecipient(line, in: lines, isForeign: isForeignText) && ForeignWords.contains(ForeignWords.folded(label(of: line, in: lines) ?? ""), ForeignWords.supplier)
         }) { return (cleaned(line.text), false, []) }
         // Ohne Rechtsform: die größte Zeile im Kopf, zur Prüfung vorgelegt.
-        let german = DocumentType.allCases.flatMap { $0.germanKeywords.map(\.0) }, english = DocumentType.allCases.flatMap { $0.englishKeywords.map(\.0) }
         let head = lines.filter { line in
             let text = line.text.lowercased()
             // Senkrechte Randtexte sind höher als breit.
             return line.box.midY < 0.25 && line.box.width > line.box.height && (addressee.map { line.box.maxY < $0.box.minY && line.box.height > $0.box.height * 0.9 } ?? true) && line.text.filter(\.isLetter).count >= 3 && line.text.filter(\.isNumber).count <= 2
-                && !german.contains { text.contains($0) } && !english.contains { wholeWord($0, in: text) != nil } && !isRecipient(line, in: lines, isForeign: isForeignText)
-                && !(isForeignText && ForeignWords.keywords.values.joined().contains { ForeignWords.range(of: $0.0, in: ForeignWords.folded(text)) != nil })
+                && !isKeyword(text, isForeign: isForeignText) && !isRecipient(line, in: lines, isForeign: isForeignText)
         }
         // Steht der Name auch in der Internetadresse, geht er einem größeren Werbespruch vor.
         if let line = head.first(where: { line in domains.contains { $0.count > 3 && $0 == simplified(cleaned(line.text)) } }) { return (cleaned(line.text), true, []) }
@@ -326,7 +352,7 @@ enum DocumentReader {
         name.trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:·•|-–\"'*"))
     }
 
-    private static func simplified(_ name: String) -> String {
+    static func simplified(_ name: String) -> String {
         let folded = name.lowercased().replacingOccurrences(of: "ä", with: "ae").replacingOccurrences(of: "ö", with: "oe").replacingOccurrences(of: "ü", with: "ue").replacingOccurrences(of: "ß", with: "ss")
         return folded.filter { $0.isLetter || $0.isNumber }
     }

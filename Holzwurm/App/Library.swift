@@ -219,6 +219,12 @@ struct SearchResult: Identifiable, Equatable, Sendable {
             let pdf = try await Task.detached { try Data(contentsOf: url) }.value
             try await store(pdf, name: name, details: details, pages: entry.pages, favoriteID: favoriteID, replacing: entry)
             await renameOriginals(of: entry.id)
+            // Auch eine spätere Berichtigung gilt für die nächsten Belege.
+            if let issuer = details.issuer?.nonEmpty, issuer != entry.issuer {
+                let lines = await Task.detached { await Self.firstPage(url) }.value
+                learn(issuer: issuer, from: lines, favoriteID: nil, favoriteWasChosen: false)
+                save()
+            }
         } catch { problem = error.localizedDescription }
     }
 
@@ -289,7 +295,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     /// Merkt sich bestätigte Aussteller und von Hand gewählte Ziele für das nächste Mal.
     func learn(issuer: String?, from lines: [TextLine], favoriteID: UUID?, favoriteWasChosen: Bool) {
         guard let issuer = issuer?.nonEmpty else { return }
-        for key in DocumentReader.fingerprints(lines) { knownIssuers[key] = issuer }
+        DocumentReader.learn(issuer, from: lines, into: &knownIssuers)
         if favoriteWasChosen { issuerFavorites[issuer.lowercased()] = favoriteID }
     }
 
@@ -330,6 +336,12 @@ struct SearchResult: Identifiable, Equatable, Sendable {
             guard writes == 0 else { return }
             if !entries.contains(where: { $0.fileName == name }) { put(found) }
         }
+    }
+
+    /// Der Text der ersten Seite mit seiner Lage.
+    nonisolated private static func firstPage(_ url: URL) async -> [TextLine] {
+        guard let page = PDFDocument(url: url)?.page(at: 0), let image = PDFImages.image(of: page, maxDimension: 2000) else { return [] }
+        return await TextReader.read(image).lines
     }
 
     nonisolated private static func examine(_ fileName: String, known: DocumentReader.KnownIssuers) async -> DocumentEntry? {
