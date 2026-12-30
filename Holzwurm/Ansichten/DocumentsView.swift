@@ -49,7 +49,7 @@ struct DocumentsView: View {
             .scrollContentBackground(sizeClass == .compact ? .hidden : .automatic)
             .background { if sizeClass == .compact { Color.page.ignoresSafeArea() } }
             .overlay {
-                if resultsAreReady, results.isEmpty, !isSaving || !words.isEmpty { if words.isEmpty { ContentUnavailableView("Keine Dokumente", systemImage: "doc.text") } else { ContentUnavailableView.search(text: query) } }
+                if resultsAreReady, results.isEmpty, !isSaving || !words.isEmpty { if words.isEmpty { ContentUnavailableView("Keine Dokumente", systemImage: "doc.text") } else { NoResults(query: query) } }
             }
             .environment(\.editMode, $editMode)
             .navigationTitle(selects ? "\(selection.count) ausgewählt" : "Dokumente")
@@ -73,12 +73,16 @@ struct DocumentsView: View {
         }
         .task(id: Search(query: query, entries: library.entries, sort: settings.sort)) {
             // Beim Tippen kurz warten, damit nur der letzte Stand sucht.
-            if resultsAreReady, !query.isEmpty { try? await Task.sleep(for: .milliseconds(80)) }
+            if resultsAreReady, !query.isEmpty { try? await Task.sleep(for: .milliseconds(30)) }
             guard !Task.isCancelled else { return }
             let found = await library.search(query)
+            let sort = settings.sort
+            // Bei Tausenden Treffern dauert der Textvergleich; die Liste bleibt dabei bedienbar.
+            let sorted = sort.key == .date ? sort.sorted(found) : await Task.detached(priority: .userInitiated) { sort.sorted(found) }.value
             guard !Task.isCancelled else { return }
-            results = settings.sort.sorted(found); resultsAreReady = true
+            results = sorted; resultsAreReady = true
         }
+        .task { await library.buildIndexes() }
         .alert("Umbenennen", isPresented: Binding { renamed != nil } set: { if !$0 { renamed = nil } }, presenting: renamed) { entry in
             TextField("Dateiname", text: $newName)
             Button("Abbrechen", role: .cancel) {}
@@ -144,6 +148,14 @@ private struct ScanButton: View {
         .buttonStyle(.plain).accessibilityLabel("Scannen").padding(.horizontal, 22).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .ignoresSafeArea(.container, edges: toolbarEdge != nil && sizeClass == .compact ? .trailing : [])
+    }
+}
+
+/// Wie `ContentUnavailableView.search(text:)`, dessen Systemtext auf Estnisch, Irisch, Lettisch und Maltesisch nur Englisch ist.
+private struct NoResults: View {
+    let query: String
+    var body: some View {
+        ContentUnavailableView("Keine Ergebnisse für „\(query)“", systemImage: "magnifyingglass", description: Text("Überprüfe die Schreibweise oder starte eine neue Suche."))
     }
 }
 

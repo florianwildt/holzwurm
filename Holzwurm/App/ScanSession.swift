@@ -22,10 +22,10 @@ import UIKit
     var isUnreadable = false
     @ObservationIgnored var finished: FinishedPage?
     var finishedKey: Key?
-    /// Fundstellen der Suche in der fertigen Fassung.
-    fileprivate(set) var foundMatches: [TextMatches.Match] = []
+    /// Fundstellen der Suche und die Fassung der Seite, zu der sie gehören.
+    fileprivate var found: (recipe: PageRecipe, matches: [TextMatches.Match])?
     /// Nach einer Änderung gelten die Fundstellen erst wieder, wenn die Seite neu gelesen ist.
-    var matches: [TextMatches.Match] { finishedKey?.recipe == recipe ? foundMatches : [] }
+    var matches: [TextMatches.Match] { found.map { $0.recipe == recipe ? $0.matches : [] } ?? [] }
 
     struct Key: Equatable { var recipe: PageRecipe; var compression: Compression }
 
@@ -196,7 +196,23 @@ import UIKit
         guard words != searchWords else { return }
         searchWords = words
         currentMatch = nil
-        for page in pages { findMatches(on: page) }
+        for page in pages { page.found = nil; findMatches(on: page) }
+        readStoredMatches()
+    }
+
+    /// Liest die Fundstellen aus dem unsichtbaren Text des gesicherten PDFs, damit sie nicht auf die Texterkennung warten.
+    private func readStoredMatches() {
+        guard let entry, let loadedPages, !searchWords.isEmpty else { return }
+        let words = searchWords, url = entry.url
+        Task {
+            let stored = await Task.detached(priority: .userInitiated) { TextMatches.find(words, in: url) }.value
+            guard words == searchWords, !isClosed else { return }
+            for page in pages where page.found == nil {
+                guard let number = page.storedNumber, let matches = stored[number], let recipe = loadedPages.first(where: { $0.id == page.id })?.recipe else { continue }
+                page.found = (recipe, matches)
+            }
+            selectFirstMatch()
+        }
     }
 
     /// Springt zur nächsten oder vorigen Fundstelle, ausgehend von der gezeigten Seite.
@@ -216,7 +232,15 @@ import UIKit
     }
 
     private func findMatches(on page: ScanPage) {
-        page.foundMatches = TextMatches.find(searchWords, in: page.finished?.lines ?? [])
+        guard !searchWords.isEmpty, let finished = page.finished, page.finishedKey?.recipe == page.recipe else { return }
+        let matches = TextMatches.find(searchWords, in: finished.lines)
+        // Die Texterkennung schärft nur die Lage nach; Zahl und Auswahl der Treffer sollen dabei nicht springen.
+        if !page.matches.isEmpty, page.matches.count != matches.count { return }
+        page.found = (page.recipe, matches)
+        selectFirstMatch()
+    }
+
+    private func selectFirstMatch() {
         // Die Suche öffnet die Seite mit dem ersten Treffer; dort beginnt auch die Zählung.
         if matchNumber == nil { currentMatch = matches.first { $0.page == currentID } ?? matches.first }
     }
@@ -474,6 +498,7 @@ import UIKit
             }
             loadedPages = pages.map { PageState(id: $0.id, recipe: $0.recipe) }
             currentID = pages[min(max(number, 1), pages.count) - 1].id
+            readStoredMatches()
             work()
         }
     }

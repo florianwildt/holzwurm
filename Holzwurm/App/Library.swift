@@ -9,8 +9,9 @@ struct DocumentEntry: Codable, Identifiable, Equatable, Sendable {
     var type: DocumentType?
     var issuer: String?
     var date: Date
-    var pages: [String]
     var byteCount: Int
+    /// Zählt neue Fassungen der Seiten; daran erkennt `PageTexts` veraltete Texte.
+    var textRevision: Int?
     /// Dateiname im eigenen iCloud-Ordner und im Favoriten; nil, solange dort nichts liegt.
     var cloudName: String?
     var favoriteID: UUID?
@@ -41,7 +42,9 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     var problem: String?
     @ObservationIgnored private var knownIssuers: DocumentReader.KnownIssuers = [:]
     @ObservationIgnored private var issuerFavorites: [String: UUID] = [:]
-    @ObservationIgnored private var indexes: [UUID: String] = [:]
+    @ObservationIgnored private var indexes: [UUID: TextSearch.Index] = [:]
+    /// Laufender Aufbau der Suchindizes, damit er nicht doppelt läuft.
+    @ObservationIgnored private var indexing: Task<Void, Never>?
     @ObservationIgnored private var isReconciling = false
     @ObservationIgnored private var isExporting = false
     @ObservationIgnored private var originalsExport: Task<Void, Never>?
@@ -52,7 +55,14 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     private let settings: AppSettings
 
     private struct Stored: Codable {
+        /// Fehlt bei Beständen, deren Seitentexte noch in dieser Datei stehen.
+        var version: Int?
         var entries: [DocumentEntry], favorites: [Favorite], knownIssuers: [String: String], issuerFavorites: [String: UUID]
+    }
+    /// Frühere Fassung der Liste mit den Seitentexten.
+    private struct OldTexts: Decodable {
+        struct Entry: Decodable { var id: UUID; var pages: [String] }
+        var entries: [Entry]
     }
     private static let file = URL.applicationSupportDirectory.appendingPathComponent("Library.json")
 
@@ -60,10 +70,15 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         self.settings = settings
         guard let data = try? Data(contentsOf: Self.file), let stored = try? JSONDecoder().decode(Stored.self, from: data) else { return }
         entries = stored.entries; favorites = stored.favorites; knownIssuers = stored.knownIssuers; issuerFavorites = stored.issuerFavorites
+        // Einmalig: Seitentexte aus der Liste in eigene Dateien übernehmen.
+        guard stored.version == nil, let old = try? JSONDecoder().decode(OldTexts.self, from: data) else { return }
+        let texts = Dictionary(old.entries.map { ($0.id, $0.pages) }) { first, _ in first }
+        for entry in entries { if let pages = texts[entry.id] { try? PageTexts.save(pages, for: entry) } }
+        save()
     }
 
     private func save() {
-        let stored = Stored(entries: entries, favorites: favorites, knownIssuers: knownIssuers, issuerFavorites: issuerFavorites)
+        let stored = Stored(version: 2, entries: entries, favorites: favorites, knownIssuers: knownIssuers, issuerFavorites: issuerFavorites)
         do {
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try JSONEncoder().encode(stored).write(to: Self.file, options: .atomic)
@@ -87,12 +102,14 @@ struct SearchResult: Identifiable, Equatable, Sendable {
             return try FolderAccess.rename(current, to: clean, in: FolderAccess.localFolder)
         }.value
         // Kopien und Originale können erst nach dem Öffnen des Dokuments abgelegt worden sein.
-        var entry = entries.first { $0.id == old?.id } ?? old ?? DocumentEntry(fileName: fileName, date: details.date ?? .now, pages: pages, byteCount: pdf.count)
+        var entry = entries.first { $0.id == old?.id } ?? old ?? DocumentEntry(fileName: fileName, date: details.date ?? .now, byteCount: pdf.count)
         if entry.favoriteID != favoriteID { entry.favoriteName = nil }
         entry.fileName = fileName; entry.type = details.type; entry.issuer = details.issuer; entry.date = details.date ?? entry.date
-        entry.pages = pages; entry.byteCount = pdf.count; entry.favoriteID = favoriteID
+        entry.textRevision = (entry.textRevision ?? 0) + 1; entry.byteCount = pdf.count; entry.favoriteID = favoriteID
         entry.needsCloudCopy = settings.copiesToCloud || entry.cloudName != nil
         entry.needsFavoriteCopy = favoriteID != nil
+        // Misslingt es, liest die Suche den Text aus dem PDF.
+        try? PageTexts.save(pages, for: entry)
         put(entry)
         Task { await export() }
         return entry
@@ -216,8 +233,8 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     func updateDetails(of entry: DocumentEntry, name: String, details: DocumentDetails, favoriteID: UUID?) async {
         let entry = entries.first { $0.id == entry.id } ?? entry, url = entry.url
         do {
-            let pdf = try await Task.detached { try Data(contentsOf: url) }.value
-            try await store(pdf, name: name, details: details, pages: entry.pages, favoriteID: favoriteID, replacing: entry)
+            let (pdf, pages) = try await Task.detached { (try Data(contentsOf: url), PageTexts.load(entry)) }.value
+            try await store(pdf, name: name, details: details, pages: pages, favoriteID: favoriteID, replacing: entry)
             await renameOriginals(of: entry.id)
             // Auch eine spätere Berichtigung gilt für die nächsten Belege.
             if let issuer = details.issuer?.nonEmpty, issuer != entry.issuer {
@@ -260,6 +277,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
                 if let cloud = entry.cloudName, let folder = FolderAccess.cloudFolder() { try FolderAccess.delete(cloud, in: folder) }
                 if let place = originals { try Originals.delete(place) }
                 Originals.discard(entry.id)
+                PageTexts.delete(entry.id)
             }.value
             entries.removeAll { $0.id == entry.id }
             indexes[entry.id] = nil
@@ -304,19 +322,34 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     func search(_ query: String) async -> [SearchResult] {
         let words = TextSearch.words(query)
         guard !words.isEmpty else { return entries.map { SearchResult(entry: $0) } }
+        await buildIndexes()
         let all = entries, known = indexes
-        let (results, built) = await Task.detached(priority: .userInitiated) { () -> ([SearchResult], [UUID: String]) in
-            var built: [UUID: String] = [:], results: [SearchResult] = []
-            for entry in all {
-                if Task.isCancelled { break }
-                let index = known[entry.id] ?? TextSearch.index(name: entry.name + " " + entry.title, pages: entry.pages)
-                built[entry.id] = index
-                if TextSearch.matches(index, words) { results.append(SearchResult(entry: entry, hit: TextSearch.hit(words, pages: entry.pages))) }
-            }
-            return (results, built)
-        }.value
-        for entry in all where entries.contains(entry) { if let index = built[entry.id] { indexes[entry.id] = index } }
-        return results
+        return await TextSearch.parallel(all) { entry -> SearchResult? in
+            let index = known[entry.id] ?? Self.index(entry)
+            return TextSearch.matches(index, words) ? SearchResult(entry: entry, hit: TextSearch.hit(words, pages: index.pages)) : nil
+        }.compactMap { $0 }
+    }
+
+    /// Baut fehlende Suchindizes. Läuft schon beim Öffnen der Bibliothek, damit die erste Suche nicht darauf wartet.
+    func buildIndexes() async {
+        await indexing?.value
+        let missing = entries.filter { indexes[$0.id] == nil }
+        guard !missing.isEmpty else { return }
+        let task = Task { await buildIndexes(missing) }
+        indexing = task
+        await task.value
+        if indexing == task { indexing = nil }
+    }
+
+    private func buildIndexes(_ missing: [DocumentEntry]) async {
+        let built = await TextSearch.parallel(missing) { (entry: $0, index: Self.index($0)) }
+        // Inzwischen geänderte Dokumente bekommen beim nächsten Mal einen neuen Index.
+        let current = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        for (entry, index) in built where current[entry.id] == entry { indexes[entry.id] = index }
+    }
+
+    nonisolated private static func index(_ entry: DocumentEntry) -> TextSearch.Index {
+        TextSearch.index(name: entry.name + " " + entry.title, pages: PageTexts.load(entry))
     }
 
     // MARK: Abgleich mit „Dateien“
@@ -327,11 +360,11 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         isReconciling = true
         defer { isReconciling = false }
         let before = entries
-        let names = await Task.detached { (try? FileManager.default.contentsOfDirectory(atPath: FolderAccess.localFolder.path))?.filter { $0.lowercased().hasSuffix(".pdf") } }.value
+        let names = await Task.detached { (try? FileManager.default.contentsOfDirectory(atPath: FolderAccess.localFolder.path))?.filter { $0.lowercased().hasSuffix(".pdf") } }.value.map(Set.init)
         guard let names, writes == 0, entries == before else { return }
         let missing = before.filter { !names.contains($0.fileName) }
-        if !missing.isEmpty { entries.removeAll { entry in missing.contains(entry) }; save() }
-        for name in names where !entries.contains(where: { $0.fileName == name }) {
+        if !missing.isEmpty { let ids = Set(missing.map(\.id)); entries.removeAll { ids.contains($0.id) }; ids.forEach(PageTexts.delete); save() }
+        for name in names.subtracting(entries.map(\.fileName)) {
             guard let found = await Self.examine(name, known: knownIssuers) else { continue }
             guard writes == 0 else { return }
             if !entries.contains(where: { $0.fileName == name }) { put(found) }
@@ -359,8 +392,10 @@ struct SearchResult: Identifiable, Equatable, Sendable {
             pages.append(text)
         }
         let details = DocumentReader.rules(first, known: known), values = try? url.resourceValues(forKeys: [.creationDateKey, .fileSizeKey])
-        return DocumentEntry(fileName: fileName, type: details.type, issuer: details.issuerIsSure ? details.issuer : nil, date: details.date ?? values?.creationDate ?? .now,
-                             pages: pages, byteCount: values?.fileSize ?? 0)
+        let entry = DocumentEntry(fileName: fileName, type: details.type, issuer: details.issuerIsSure ? details.issuer : nil, date: details.date ?? values?.creationDate ?? .now,
+                                  byteCount: values?.fileSize ?? 0)
+        try? PageTexts.save(pages, for: entry)
+        return entry
     }
 }
 

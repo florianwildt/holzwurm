@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreText
 import Foundation
+import PDFKit
 
 /// Fundstellen der Suchwörter auf einer Seite, in Lesereihenfolge.
 enum TextMatches {
@@ -23,6 +24,30 @@ enum TextMatches {
             }
         }
         return matches
+    }
+
+    /// Fundstellen im unsichtbaren Text eines PDFs, je Seitennummer ab 0. Gedrehte Seiten und solche ohne Text fehlen.
+    static func find(_ words: [String], in url: URL) -> [Int: [Match]] {
+        guard let document = PDFDocument(url: url) else { return [:] }
+        var found: [Int: [Match]] = [:]
+        for number in 0..<document.pageCount {
+            guard let page = document.page(at: number), page.rotation == 0, let text = page.string, !text.isEmpty else { continue }
+            let area = page.bounds(for: .mediaBox)
+            guard area.width > 0, area.height > 0 else { continue }
+            func box(_ range: Range<String.Index>) -> CGRect {
+                guard let bounds = page.selection(for: NSRange(range, in: text))?.bounds(for: page), !bounds.isEmpty else { return .null }
+                return CGRect(x: (bounds.minX - area.minX) / area.width, y: (area.maxY - bounds.maxY) / area.height, width: bounds.width / area.width, height: bounds.height / area.height)
+            }
+            let rows = text.split(whereSeparator: \.isNewline)
+            let lines = rows.indices.map { row -> TextLine in
+                // Die Lage ist nur in Zeilen mit einer Fundstelle nötig, auch wenn das Wort über den Zeilenwechsel reicht.
+                let matters = !ranges(of: words, in: String(rows[row])).isEmpty || rows[row].hasSuffix("-") || (row > 0 && rows[row - 1].hasSuffix("-"))
+                let boxes = matters ? rows[row].split(whereSeparator: \.isWhitespace).map { box($0.startIndex..<$0.endIndex) } : nil
+                return TextLine(text: String(rows[row]), box: .zero, confidence: 1, wordBoxes: boxes)
+            }
+            found[number] = find(words, in: lines).filter { match in match.allSatisfy { !$0.isNull && !$0.isEmpty } }
+        }
+        return found
     }
 
     /// Wörter einer Zeile; ohne eigene Lage wird sie aus der Zeile geschätzt.
