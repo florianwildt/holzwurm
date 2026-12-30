@@ -121,8 +121,14 @@ import UIKit
         for page in pages where ids.contains(page.id) { try? FileManager.default.removeItem(at: page.original) }
         pages.removeAll { ids.contains($0.id) }
         if !pages.contains(where: { $0.id == currentID }) { currentID = pages.isEmpty ? nil : pages[min(position, pages.count - 1)].id }
-        if pages.isEmpty { reset() } else { changed() }
+        guard pages.isEmpty else { changed(); return }
+        reset()
+        // Mit der letzten Seite geht auch das gesicherte Dokument.
+        if let entry { close(); Task { await library.delete(entry) } }
     }
+
+    /// Ob mit diesen Seiten das gesicherte Dokument selbst gelöscht wird.
+    func deletesDocument(_ ids: Set<UUID>) -> Bool { entry != nil && !pages.isEmpty && ids.isSuperset(of: pages.map(\.id)) }
 
     func rotate(_ ids: Set<UUID>, by turns: Int) {
         for page in pages where ids.contains(page.id) {

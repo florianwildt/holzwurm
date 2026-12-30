@@ -231,7 +231,7 @@ private struct SaveCard: View {
                 .background(GradientButtonStyle.pink, in: .circle).contentShape(.circle)
         }
         .buttonStyle(.plain).disabled(session.isSaving || session.pages.isEmpty).accessibilityLabel("Löschen")
-        .confirmationDialog("Seite löschen?", isPresented: $asksForDeletion, titleVisibility: .visible) {
+        .confirmationDialog(session.deletesDocument(Set([session.currentID].compactMap { $0 })) ? "Dokument löschen?" : "Seite löschen?", isPresented: $asksForDeletion, titleVisibility: .visible) {
             Button("Löschen", role: .destructive) { if let id = session.currentID { withAnimation { session.remove([id]) } } }
         }
     }
@@ -336,7 +336,7 @@ struct SelectionView: View {
                     ToolButton(title: "Rechts drehen", symbol: "rotate.right") { session.rotate(selected, by: 1) }
                     ColorTool(selection: commonColor) { session.setColor(selected, $0) }
                     ToolButton(title: "Löschen", symbol: "trash") { asksForDeletion = true }
-                        .confirmationDialog(selected.count == 1 ? "Seite löschen?" : "\(selected.count) Seiten löschen?", isPresented: $asksForDeletion, titleVisibility: .visible) {
+                        .confirmationDialog(session.deletesDocument(selected) ? "Dokument löschen?" : selected.count == 1 ? "Seite löschen?" : "\(selected.count) Seiten löschen?", isPresented: $asksForDeletion, titleVisibility: .visible) {
                             Button("Löschen", role: .destructive) {
                                 withAnimation { session.remove(selected); selected = [] }
                                 if session.pages.isEmpty { dismiss() }
