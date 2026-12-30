@@ -27,12 +27,6 @@
             "value" : "„%@“ ist nicht lesbar."
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δεν είναι δυνατή η ανάγνωση του «%@»."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -179,12 +173,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "„%1$@“ konnte nicht in „%2$@“ abgelegt werden. Es wird beim nächsten Öffnen erneut versucht."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δεν ήταν δυνατή η αποθήκευση του «%1$@» στον φάκελο «%2$@». Θα γίνει νέα προσπάθεια στο επόμενο άνοιγμα της εφαρμογής."
           }
         },
         "en" : {
@@ -335,12 +323,6 @@
             "value" : "%1$@ · Seite %2$lld"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · Σελίδα %2$lld"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -487,12 +469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld ausgewählt"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Επιλεγμένα: %lld"
           }
         },
         "en" : {
@@ -643,12 +619,6 @@
             "value" : "%lld Seiten"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld σελίδες"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -797,12 +767,6 @@
             "value" : "%lld Seiten löschen?"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Διαγραφή %lld σελίδων;"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -949,12 +913,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Treffer"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αποτελέσματα: %lld"
           }
         },
         "en" : {
@@ -1117,12 +1075,6 @@
             "value" : "≈ %@ pro Seite"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "≈ %@ ανά σελίδα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1269,12 +1221,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Seite"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 σελίδα"
           }
         },
         "en" : {
@@ -1425,12 +1371,6 @@
             "value" : "Abbrechen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ακύρωση"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1577,12 +1517,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ablage"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αποθήκευση αρχείων"
           }
         },
         "en" : {
@@ -1733,12 +1667,6 @@
             "value" : "Alle"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Όλα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1885,12 +1813,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Angaben ausblenden"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Απόκρυψη λεπτομερειών"
           }
         },
         "en" : {
@@ -2041,12 +1963,6 @@
             "value" : "Angaben einblenden"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Εμφάνιση λεπτομερειών"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2193,12 +2109,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Angebot"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Προσφορά"
           }
         },
         "en" : {
@@ -2349,12 +2259,6 @@
             "value" : "Auf meinem iPhone"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Στο iPhone μου"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2501,12 +2405,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aufnehmen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Λήψη φωτογραφίας"
           }
         },
         "en" : {
@@ -2657,12 +2555,6 @@
             "value" : "Auftragsbestätigung"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Επιβεβαίωση παραγγελίας"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2809,12 +2701,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aus"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Όχι"
           }
         },
         "en" : {
@@ -2965,12 +2851,6 @@
             "value" : "Auslösung"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κλείστρο"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3117,12 +2997,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auswählen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Επιλογή"
           }
         },
         "en" : {
@@ -3273,12 +3147,6 @@
             "value" : "Automatisch"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αυτόματα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3425,12 +3293,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blitz"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Φλας"
           }
         },
         "en" : {
@@ -3581,12 +3443,6 @@
             "value" : "Beim Start öffnen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Άνοιγμα κατά την εκκίνηση"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3733,12 +3589,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Brief"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Επιστολή"
           }
         },
         "en" : {
@@ -3889,12 +3739,6 @@
             "value" : "Das Dokument konnte nicht geöffnet werden."
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δεν ήταν δυνατό το άνοιγμα του εγγράφου."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4041,12 +3885,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Das hat nicht geklappt"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κάτι πήγε στραβά"
           }
         },
         "en" : {
@@ -4197,12 +4035,6 @@
             "value" : "Das PDF konnte nicht erstellt werden."
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δεν ήταν δυνατή η δημιουργία του PDF."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4349,12 +4181,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dateigröße"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μέγεθος αρχείου"
           }
         },
         "en" : {
@@ -4505,12 +4331,6 @@
             "value" : "Dateiname"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Όνομα αρχείου"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4657,12 +4477,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dateinamen ändern"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αλλαγή ονόματος αρχείου"
           }
         },
         "en" : {
@@ -4813,12 +4627,6 @@
             "value" : "Der Ordner ist nicht erreichbar."
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ο φάκελος δεν είναι διαθέσιμος."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4965,12 +4773,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dokument"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Έγγραφο"
           }
         },
         "en" : {
@@ -5121,12 +4923,6 @@
             "value" : "Dokument löschen?"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Διαγραφή εγγράφου;"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5273,12 +5069,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dokumente"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Έγγραφα"
           }
         },
         "en" : {
@@ -5429,12 +5219,6 @@
             "value" : "Drehen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Περιστροφή"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5581,12 +5365,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ecke oben links"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πάνω αριστερή γωνία"
           }
         },
         "en" : {
@@ -5737,12 +5515,6 @@
             "value" : "Ecke oben rechts"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πάνω δεξιά γωνία"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5889,12 +5661,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ecke unten links"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κάτω αριστερή γωνία"
           }
         },
         "en" : {
@@ -6045,12 +5811,6 @@
             "value" : "Ecke unten rechts"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κάτω δεξιά γωνία"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6197,12 +5957,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ecken erkennen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Εντοπισμός γωνιών"
           }
         },
         "en" : {
@@ -6353,12 +6107,6 @@
             "value" : "Ein"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ναι"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6505,12 +6253,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eine Seite ist nicht lesbar und wird nicht mitgesichert."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μία σελίδα δεν μπορεί να διαβαστεί και δεν θα αποθηκευτεί."
           }
         },
         "en" : {
@@ -6661,12 +6403,6 @@
             "value" : "Einstellungen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ρυθμίσεις"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6813,12 +6549,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Einstellungen öffnen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Άνοιγμα Ρυθμίσεων"
           }
         },
         "en" : {
@@ -6969,12 +6699,6 @@
             "value" : "Farbe"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Χρώμα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7121,12 +6845,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Favorit hinzufügen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Προσθήκη αγαπημένου"
           }
         },
         "en" : {
@@ -7277,12 +6995,6 @@
             "value" : "Fertig"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Τέλος"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7429,12 +7141,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fortsetzen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Συνέχεια"
           }
         },
         "en" : {
@@ -7585,12 +7291,6 @@
             "value" : "Fotos importieren"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Εισαγωγή φωτογραφιών"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7737,12 +7437,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Groß"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μεγάλο"
           }
         },
         "en" : {
@@ -7893,12 +7587,6 @@
             "value" : "Gutschrift"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πιστωτικό τιμολόγιο"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8045,12 +7733,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kamera"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κάμερα"
           }
         },
         "en" : {
@@ -8201,12 +7883,6 @@
             "value" : "Kamera nicht verfügbar"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Η κάμερα δεν είναι διαθέσιμη"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8353,12 +8029,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kein Zugriff auf die Kamera"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δεν υπάρχει πρόσβαση στην κάμερα"
           }
         },
         "en" : {
@@ -8509,12 +8179,6 @@
             "value" : "Keine Dokumente"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κανένα έγγραφο"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8661,12 +8325,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keiner"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κανένας"
           }
         },
         "en" : {
@@ -8817,12 +8475,6 @@
             "value" : "Klein"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μικρό"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8969,12 +8621,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kontoauszug"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κίνηση λογαριασμού"
           }
         },
         "en" : {
@@ -9125,12 +8771,6 @@
             "value" : "Letzten Scan fortsetzen?"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Συνέχεια τελευταίας σάρωσης;"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9277,12 +8917,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lieferschein"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δελτίο αποστολής"
           }
         },
         "en" : {
@@ -9433,12 +9067,6 @@
             "value" : "Linke Seitenlinie"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αριστερό άκρο σελίδας"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9585,12 +9213,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Links drehen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Περιστροφή αριστερά"
           }
         },
         "en" : {
@@ -9741,12 +9363,6 @@
             "value" : "Löschen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Διαγραφή"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9893,12 +9509,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mahnung"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Υπενθύμιση πληρωμής"
           }
         },
         "en" : {
@@ -10049,12 +9659,6 @@
             "value" : "Manuell"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μη αυτόματα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10201,12 +9805,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Name"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Όνομα"
           }
         },
         "en" : {
@@ -10357,12 +9955,6 @@
             "value" : "Name oder Inhalt"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Όνομα ή περιεχόμενο"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10509,12 +10101,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nicht alle Fotos konnten geladen werden."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δεν ήταν δυνατή η φόρτωση ορισμένων φωτογραφιών."
           }
         },
         "en" : {
@@ -10665,12 +10251,6 @@
             "value" : "Obere Seitenlinie"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πάνω άκρο σελίδας"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10817,12 +10397,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OK"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ΟΚ"
           }
         },
         "en" : {
@@ -10973,12 +10547,6 @@
             "value" : "Ordner"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Φάκελος"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11125,12 +10693,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Originale speichern"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αποθήκευση πρωτοτύπων"
           }
         },
         "en" : {
@@ -11281,12 +10843,6 @@
             "value" : "Quittung"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Απόδειξη"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11433,12 +10989,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rechnung"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Τιμολόγιο"
           }
         },
         "en" : {
@@ -11589,12 +11139,6 @@
             "value" : "Rechte Seitenlinie"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δεξί άκρο σελίδας"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11741,12 +11285,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rechts drehen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Περιστροφή δεξιά"
           }
         },
         "en" : {
@@ -11897,12 +11435,6 @@
             "value" : "Scannen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Σάρωση"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12049,12 +11581,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Schwarz-Weiß"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ασπρόμαυρο"
           }
         },
         "en" : {
@@ -12205,12 +11731,6 @@
             "value" : "Seite"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Σελίδα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12357,12 +11877,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seite %lld"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Σελίδα %lld"
           }
         },
         "en" : {
@@ -12513,12 +12027,6 @@
             "value" : "Seite %1$lld von %2$lld"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Σελίδα %1$lld από %2$lld"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12665,12 +12173,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seite löschen?"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Διαγραφή σελίδας;"
           }
         },
         "en" : {
@@ -12821,12 +12323,6 @@
             "value" : "Sichern"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αποθήκευση"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12973,12 +12469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Standard"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Τυπικό"
           }
         },
         "en" : {
@@ -13129,12 +12619,6 @@
             "value" : "Standardfarbe"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Προεπιλεγμένο χρώμα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13281,12 +12765,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suchen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αναζήτηση"
           }
         },
         "en" : {
@@ -13437,12 +12915,6 @@
             "value" : "Teilen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κοινή χρήση"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13589,12 +13061,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Typ"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Τύπος"
           }
         },
         "en" : {
@@ -13745,12 +13211,6 @@
             "value" : "Verwerfen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Απόρριψη"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13897,12 +13357,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Übernehmen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Εφαρμογή"
           }
         },
         "en" : {
@@ -14053,12 +13507,6 @@
             "value" : "Umbenennen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μετονομασία"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14205,12 +13653,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Umgeknickte Ecken füllen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Συμπλήρωση διπλωμένων γωνιών"
           }
         },
         "en" : {
@@ -14361,12 +13803,6 @@
             "value" : "Unsicher"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αβέβαιο"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14513,12 +13949,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Untere Seitenlinie"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κάτω άκρο σελίδας"
           }
         },
         "en" : {
@@ -14669,12 +14099,6 @@
             "value" : "Unternehmen"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Εταιρεία"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14821,12 +14245,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vertrag"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Συμβόλαιο"
           }
         },
         "en" : {
@@ -14977,12 +14395,6 @@
             "value" : "Weitere Seite"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Προσθήκη σελίδας"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15129,12 +14541,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zuschneiden"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Περικοπή"
           }
         },
         "en" : {
@@ -15285,12 +14691,6 @@
             "value" : "%1$lld von %2$lld Seiten gesichert"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αποθηκεύτηκαν %1$lld από %2$lld σελίδες"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15437,12 +14837,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sortieren"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ταξινόμηση"
           }
         },
         "en" : {
@@ -15593,12 +14987,6 @@
             "value" : "Datum"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ημερομηνία"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15745,12 +15133,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Größe"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μέγεθος"
           }
         },
         "en" : {
@@ -15901,12 +15283,6 @@
             "value" : "Neueste zuerst"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πρώτα τα νεότερα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16053,12 +15429,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Älteste zuerst"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πρώτα τα παλαιότερα"
           }
         },
         "en" : {
@@ -16209,12 +15579,6 @@
             "value" : "Größte zuerst"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πρώτα τα μεγαλύτερα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16361,12 +15725,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kleinste zuerst"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πρώτα τα μικρότερα"
           }
         },
         "en" : {

@@ -28,12 +28,6 @@
             "value" : "Holzwurm"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paperworm"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -181,12 +175,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mit der Kamera werden Dokumente gescannt. Alle Bilder bleiben auf dem Gerät."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Η κάμερα χρησιμοποιείται για τη σάρωση εγγράφων. Όλες οι εικόνες παραμένουν στη συσκευή σας."
           }
         },
         "en" : {

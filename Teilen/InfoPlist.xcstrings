@@ -28,12 +28,6 @@
             "value" : "Holzwurm"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paperworm"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",

@@ -27,12 +27,6 @@
             "value" : "Bild"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Εικόνα"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -179,12 +173,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Das hat nicht geklappt"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κάτι πήγε στραβά"
           }
         },
         "en" : {
@@ -335,12 +323,6 @@
             "value" : "Fertig"
           }
         },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Τέλος"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -487,12 +469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OK"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ΟΚ"
           }
         },
         "en" : {
