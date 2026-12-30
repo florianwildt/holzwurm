@@ -140,7 +140,7 @@ enum DocumentReader {
         let foreign = ForeignWords.language(of: lines), plain = foreign == nil ? [] : lines.map { ForeignWords.folded($0.text) }
         var refersToInvoice = false, isTitledInvoice = false
         var scores: [(DocumentType, Double)] = DocumentType.allCases.map { type in
-            var sum = type.germanKeywords.reduce(0.0) { sum, keyword in
+            let germanSum = type.germanKeywords.reduce(0.0) { sum, keyword in
                 sum + (zip(lines, german).map { line, text -> Double in
                     guard let range = text.range(of: keyword.0) else { return 0 }
                     let isHeadline = range.lowerBound == text.startIndex && text.count < keyword.0.count + 24
@@ -148,7 +148,7 @@ enum DocumentReader {
                     return keyword.1 * (isHeadline && isLarge ? 3 : isHeadline ? 1.6 : 0.6)
                 }.max() ?? 0)
             }
-            sum += type.englishKeywords.reduce(0.0) { sum, keyword in
+            let englishSum = type.englishKeywords.reduce(0.0) { sum, keyword in
                 sum + (zip(lines, english).map { line, text -> Double in
                     guard let range = wholeWord(keyword.0, in: text) else { return 0 }
                     // Im Englischen steht das Grundwort oft hinten: „Residential Lease Agreement“.
@@ -159,17 +159,22 @@ enum DocumentReader {
                     return keyword.1 * (isHeadline && isLarge ? 3 : isHeadline ? 1.6 : 0.6)
                 }.max() ?? 0)
             }
-            if foreign != nil {
-                sum += (ForeignWords.keywords[type] ?? []).map { keyword in
-                    zip(lines, plain).map { line, text -> Double in
-                        guard let range = ForeignWords.range(of: keyword.0, in: text) else { return 0 }
-                        let isHeadline = range.lowerBound == text.startIndex && text.count < keyword.0.count + 24
-                        let isLarge = line.box.height > typical * 1.35
-                        if isHeadline, type == .creditNote || type == .reminder { refersToInvoice = true }
-                        return keyword.1 * (isHeadline && isLarge ? 3 : isHeadline ? 1.6 : 0.6)
-                    }.max() ?? 0
-                }.max() ?? 0
+            guard foreign != nil else { return (type, germanSum + englishSum) }
+            var sum = 0.0
+            if type == .creditNote, let index = plain.firstIndex(where: { ForeignWords.contains($0, ForeignWords.avoir) }) {
+                refersToInvoice = true
+                sum = lines[index].box.height > typical * 1.35 ? 9 : 4.8
             }
+            // „contract“ ist zugleich englisch und rumänisch und zählt nur einmal.
+            sum = max(sum, germanSum, englishSum, (ForeignWords.keywords[type] ?? []).map { keyword in
+                zip(lines, plain).map { line, text -> Double in
+                    guard let range = ForeignWords.range(of: keyword.0, in: text) else { return 0 }
+                    let isHeadline = range.lowerBound == text.startIndex && text.count < keyword.0.count + 24
+                    let isLarge = line.box.height > typical * 1.35
+                    if isHeadline, type == .creditNote || type == .reminder { refersToInvoice = true }
+                    return keyword.1 * (isHeadline && isLarge ? 3 : isHeadline ? 1.6 : 0.6)
+                }.max() ?? 0
+            }.max() ?? 0)
             return (type, sum)
         }
         // Gutschrift und Mahnung nennen Nummer und Datum der Rechnung, auf die sie sich beziehen.
@@ -181,10 +186,10 @@ enum DocumentReader {
 
     // MARK: Aussteller
 
-    private static let legalForm = try! NSRegularExpression(pattern: #"^(.{2,60}?)[,]?\s+(gGmbH|GmbH|mbH|AG|KGaA|KG|OHG|oHG|UG|GbR|eG|SE|e\.\s?K\.|e\.\s?V\.|Ltd\.?|LTD\.?|Limited(?!\s+(?:Warranty|Liability|Edition|Partnership))|LIMITED|Inc\.?(?!\s+(?:VAT|GST|[Tt]ax))|INC\.?|Incorporated|Corp\.?|CORP\.?|Corporation|LLC|L\.L\.C\.|LLP|PLLC|PLC|p[li]c|B\.V\.|S\.A\.|S\.r\.l\.)(?=$|[\s,.;:·•|&(\-])"#)
+    private static let legalForm = try! NSRegularExpression(pattern: #"^(.{2,60}?)[,]?\s+(gGmbH|GmbH|GMBH|mbH|AG|KGaA|KG|OHG|oHG|UG|GbR|eG|SE|e\.\s?K\.|e\.\s?V\.|(?:(?:Pvt|PVT|Pty|PTY)\.?|Private|PRIVATE|Proprietary)\s+(?:Ltd|LTD|Limited|LIMITED)\.?|Ltd\.?|LTD\.?|Limited(?!\s+(?:Warranty|Liability|Edition|Partnership))|LIMITED|Inc\.?(?!\s+(?:VAT|GST|[Tt]ax))|INC\.?|Incorporated|Corp\.?|CORP\.?|Corporation|LLC|L\.L\.C\.|LLP|PLLC|PLC|p[li]c|B\.V\.|S\.A\.|S\.r\.l\.)(?=$|[\s,.;:·•|&(\-])"#)
 
     /// Vorspann, hinter dem der Name des Ausstellers oder einer Vertragspartei steht.
-    private static let lead = #"^(?:(?:by and )?between|zwischen|from:|sold by:?|remit(?: payment)? to:?|(?:please )?make (?:all )?(?:checks|cheques) payable to:?|payable to:?)\s+"#
+    private static let lead = #"^(?:.*\b(?:is|are) (?:sold|issued|provided) by|(?:by and )?between|zwischen|from:|sold by:?|remit(?: payment)? to:?|(?:please )?make (?:all )?(?:checks|cheques) payable to:?|payable to:?)\s+"#
     /// Beschriftungen, hinter oder unter denen der Empfänger steht.
     private static let recipient = #"^(?:bill(?:ed)? to|ship(?:ped)? to|sold to|invoiced? to|deliver(?:ed)? to|(?:delivery|billing|shipping) address|prepared for|attn|attention|(?:customer|client|to)(?=\s*(?::|$)))\b"#
     /// Anschriften mit „CA 94103“ oder „LS1 4DY“.
@@ -196,17 +201,31 @@ enum DocumentReader {
         }
     }
 
+    private static func isSupplier(_ line: TextLine, in lines: [TextLine]) -> Bool {
+        [line.text, label(of: line, in: lines) ?? ""].contains { ForeignWords.contains(ForeignWords.folded($0), ForeignWords.supplier) }
+    }
+
+    /// Name aus einer Absenderzeile ohne Rechtsform: „Studio Muster • Musterstraße 1 • 10115 Berlin“.
+    private static func sender(in line: TextLine) -> String? {
+        let parts = line.text.components(separatedBy: CharacterSet(charactersIn: "·•|")).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count >= 3, line.box.midY < 0.35, let first = parts.first, first.filter(\.isLetter).count >= 3, !first.contains(where: \.isNumber),
+              parts.dropFirst().contains(where: { $0.range(of: ForeignWords.postalCode, options: .regularExpression) != nil }) else { return nil }
+        return first
+    }
+
     private static func issuer(_ lines: [TextLine], known: KnownIssuers) -> (String?, Bool) {
         for key in fingerprints(lines) { if let name = known[key] { return (name, true) } }
         let domains = fingerprints(lines).filter { $0.contains(".") }.map { simplified(String($0.split(separator: ".").first ?? "")) }
         let largest = lines.map(\.box.height).max() ?? 1, isForeignText = ForeignWords.language(of: lines) != nil
-        var scores: [String: Double] = [:], names: [String: String] = [:]
+        var scores: [String: Double] = [:], names: [String: (text: String, height: CGFloat)] = [:]
         for (index, line) in lines.enumerated() {
             // Absenderzeilen über der Anschrift trennen Name und Straße mit Punkten oder Strichen.
             for part in line.text.components(separatedBy: CharacterSet(charactersIn: "·•|")) {
-                let text = part.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: lead, with: "", options: [.regularExpression, .caseInsensitive])
+                // Vor dem Namen kann eine Beschriftung stehen: „Furnizor: Muster S.R.L.“
+                let value = part.range(of: #":\s+(?=.*\p{L})"#, options: .regularExpression).map { String(part[$0.upperBound...]) } ?? part
+                let text = value.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: lead, with: "", options: [.regularExpression, .caseInsensitive])
                 let german = legalForm.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)).flatMap { Range($0.range(at: 1), in: text) }.map { String(text[$0]) }
-                guard let found = isForeignText ? ForeignWords.companyName(in: text) ?? german : german else { continue }
+                guard let found = (isForeignText ? ForeignWords.companyName(in: text) : nil) ?? german ?? sender(in: line).flatMap({ cleaned($0) == cleaned(text) ? $0 : nil }) else { continue }
                 let name = cleaned(found), key = simplified(name)
                 guard key.count >= 2 else { continue }
                 var score = 1.5
@@ -218,25 +237,36 @@ enum DocumentReader {
                 let following = lines[(index + 1)...].prefix(3).map(\.text)
                 let isForeign = following.contains { $0.range(of: foreignAddress, options: .regularExpression) != nil }
                 // „12450 Market Street“ ist keine deutsche Postleitzahl; US-Absender stehen zudem oben links.
-                let isAddress = isForeign ? line.box.midY >= 0.2 : following.contains { $0.range(of: #"^\s*(D-)?\d{5}\s+\p{L}"#, options: .regularExpression) != nil }
+                let isAddress = isForeign ? line.box.midY >= 0.2 : following.contains { $0.range(of: #"^\s*(D-)?\d{5}\s+\p{L}"#, options: .regularExpression) != nil || isForeignText && $0.range(of: ForeignWords.postalCode, options: .regularExpression) != nil }
                 if (0.1...0.4).contains(line.box.midY), line.box.minX < 0.5, isAddress, line.text == part { score -= 2 }
-                if isRecipient(line, in: lines, isForeign: isForeignText) { score -= 4 }
+                if isRecipient(line, in: lines, isForeign: isForeignText) { score -= 4 } else if isSupplier(line, in: lines) { score += 3 }
+                if isForeignText, ForeignWords.contains(ForeignWords.folded(line.text), ForeignWords.software) { score -= 3 }
                 scores[key, default: 0] += score
-                if names[key] == nil { names[key] = name }
+                // Kleingedrucktes wird öfter verlesen, deshalb gilt die größte Schreibweise.
+                if line.box.height > names[key]?.height ?? 0 { names[key] = (name, line.box.height) }
             }
         }
         if let best = scores.max(by: { $0.value < $1.value }), best.value > 0 {
             let second = scores.filter { $0.key != best.key }.map(\.value).max() ?? 0
-            return (names[best.key], best.value >= 3.5 && best.value >= second * 1.4)
+            return (names[best.key]?.text, best.value >= 3.5 && best.value >= second * 1.4)
         }
+        // Einzelunternehmen stehen ohne Rechtsform unter „Dodávateľ“ oder „Leverantör“.
+        if let line = lines.first(where: { line in
+            let own = ForeignWords.folded(line.text)
+            return line.text.filter(\.isLetter).count >= 3 && !line.text.contains(where: \.isNumber) && !ForeignWords.contains(own, ForeignWords.supplier)
+                && !isRecipient(line, in: lines, isForeign: isForeignText) && ForeignWords.contains(ForeignWords.folded(label(of: line, in: lines) ?? ""), ForeignWords.supplier)
+        }) { return (cleaned(line.text), false) }
         // Ohne Rechtsform: die größte Zeile im Kopf, zur Prüfung vorgelegt.
         let german = DocumentType.allCases.flatMap { $0.germanKeywords.map(\.0) }, english = DocumentType.allCases.flatMap { $0.englishKeywords.map(\.0) }
         let head = lines.filter { line in
             let text = line.text.lowercased()
-            return line.box.midY < 0.25 && line.text.filter(\.isLetter).count >= 3 && line.text.filter(\.isNumber).count <= 2
+            // Senkrechte Randtexte sind höher als breit.
+            return line.box.midY < 0.25 && line.box.width > line.box.height && line.text.filter(\.isLetter).count >= 3 && line.text.filter(\.isNumber).count <= 2
                 && !german.contains { text.contains($0) } && !english.contains { wholeWord($0, in: text) != nil } && !isRecipient(line, in: lines, isForeign: isForeignText)
                 && !(isForeignText && ForeignWords.keywords.values.joined().contains { ForeignWords.range(of: $0.0, in: ForeignWords.folded(text)) != nil })
         }
+        // Steht der Name auch in der Internetadresse, geht er einem größeren Werbespruch vor.
+        if let line = head.first(where: { line in domains.contains { $0.count > 3 && $0 == simplified(cleaned(line.text)) } }) { return (cleaned(line.text), true) }
         guard let title = head.max(by: { $0.box.height < $1.box.height }), title.box.height > 0 else { return (nil, false) }
         let name = cleaned(title.text), key = simplified(name)
         return (name, domains.contains { $0.count > 3 && ($0.contains(key) || key.contains($0)) })
@@ -282,14 +312,14 @@ enum DocumentReader {
     private static let monthFirstRegions: Set<String> = ["US", "PR", "GU", "VI", "AS", "MP", "PH"]
 
     private static let issueDate = #"rechnungsdatum|belegdatum|lieferscheindatum|\b(?:invoice|bill|billing|receipt|statement|quote|quotation|estimate|credit note) date\b|\bdate of (?:invoice|issue)\b|\bissued?(?: date| on)?\b|\btax point\b"#
-    private static let otherDate = ["fällig", "zahlbar", "bis zum", "geburt", "lieferdatum", "leistungsdatum", "gültig", "bezahlt"]
+    private static let otherDate = ["fällig", "zahlbar", "bis zum", "geburt", "lieferdatum", "leistungsdatum", "gültig", "bezahlt", "zeitraum"]
     private static let otherEnglishDate = #"\b(?:due|payable|pay by|paid|payment received|valid|expir(?:es|y|ation)|birth|dob|deliver(?:y|ed)|ship(?:ped|ping|s)?|service date|date of (?:service|supply)|period|from|until|through)\b"#
     /// „unsere Rechnung vom …“, „our invoice dated …“: Datum eines anderen Belegs.
     private static let reference = #"\b(?:unsere?|ihre?|our|your|original)\b.*\b(?:vom|dated|of|from)\s*$"#
 
     private static func date(_ lines: [TextLine], region: Locale.Region?) -> Date? {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .current
-        let latest = Date.now.addingTimeInterval(86_400 * 2), monthFirst = isMonthFirst(lines, region: region), foreign = ForeignWords.language(of: lines)
+        let latest = Date.now.addingTimeInterval(86_400 * 2), heights = lines.map(\.box.height).sorted(), monthFirst = isMonthFirst(lines, region: region), foreign = ForeignWords.language(of: lines)
         func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
         var best: (date: Date, score: Int)?
         for (index, line) in lines.enumerated() {
@@ -305,6 +335,8 @@ enum DocumentReader {
                 if has(context, issueDate) || has(label, issueDate) { score += 3 }
                 if otherDate.contains(where: { own.contains($0) || caption.contains($0) }) || has(caption, otherEnglishDate) { score -= 4 }
                 if has(before, reference) { score -= 2 }
+                // Nur als Überschrift: Mahnungen führen fremde Rechnungen im Text mit Nummer und Datum auf.
+                if line.box.height > heights[heights.count / 2] * 1.1, has(ForeignWords.folded(before), ForeignWords.titleBeforeDate) { score += 4 }
                 if foreign != nil {
                     let caption = ForeignWords.folded(caption), near = ForeignWords.folded(context + " " + label)
                     if ForeignWords.contains(caption, ForeignWords.dateLabel) { score += 3 } else if ForeignWords.contains(near, ForeignWords.dateLabel) { score += 1 }
@@ -347,12 +379,12 @@ enum DocumentReader {
             if second > 12 || monthFirst && first <= 12 { add(second, first, year, range) } else { add(first, second, year, range) }
         }
         func month(_ word: Substring) -> Int? { months.firstIndex { $0.contains { $0.hasPrefix(word) } }.map { $0 + 1 } }
-        for match in text.matches(of: #/\b(\d{1,2})\s?([.\/])\s?(\d{1,2})\s?([.\/])\s?(\d{4}|\d{2})\b/#) {
+        for match in text.matches(of: #/\b(\d{1,2})\s?([.\/])\s?(\d{1,2})\s?([.\/])\s?(\d{4}|\d{2})(?!\d)/#) {
             if match.2 == "/", match.4 == "/" { addNumeric(Int(match.1), Int(match.3), Int(match.5), match.range) } else { add(Int(match.1), Int(match.3), Int(match.5), match.range) }
         }
         // Nicht mitten in einer Telefon- oder Kundennummer.
         for match in text.matches(of: #/(?:^|[^\d\-])(\d{1,2})-(\d{1,2})-(\d{4})\b/#) { addNumeric(Int(match.1), Int(match.2), Int(match.3), match.range) }
-        for match in text.matches(of: #/\b(\d{4})-(\d{2})-(\d{2})\b/#) { add(Int(match.3), Int(match.2), Int(match.1), match.range) }
+        for match in text.matches(of: #/\b(\d{4})-(\d{2})-(\d{2})(?!\d)/#) { add(Int(match.3), Int(match.2), Int(match.1), match.range) }
         // 3. Mai 2026, 3rd of May, 2026
         for match in text.matches(of: #/\b(\d{1,2})(?:\.|st|nd|rd|th)?\s*(?:of\s+)?([a-zä]{3,9})\.?,?\s+(\d{4})\b/#) { add(Int(match.1), month(match.2), Int(match.3), match.range) }
         // 3-May-2026

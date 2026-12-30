@@ -67,6 +67,13 @@ enum ForeignWords {
 
     static let recipient = folded(#"^(?:facturé à|adresse de (?:livraison|facturation)|destinataire|cliente?s?|facturar a|dirección de (?:envío|facturación)|destinatario|spett\.?(?:le)?|destinatário|morada de (?:entrega|faturação)|klant|factuuradres|afleveradres|kunde|kund|faktureringsadress|leveransadress|asiakas|toimitusosoite|laskutusosoite|nabywca|odbiorca|odběratel|odberateľ|cumpărător|vevő|kupac|kupec|naročnik|ostja|pircējs|pirkėjas|получател|клиент|sayın|müşteri|alıcı)(?![\p{L}])"#)
 
+    /// Beschriftungen, hinter oder unter denen der Aussteller steht, auch auf Deutsch und Englisch.
+    static let supplier = folded(#"^(?:lieferant|verkäufer|rechnungssteller|supplier|seller|vendor|fournisseur|vendeur|émetteur|proveedor|vendedor|emisor|fornitore|cedente|venditore|emittente|fornecedor|emitente|leverancier|verkoper|leverandør|sælger|leverantör|säljare|toimittaja|myyjä|sprzedawca|wystawca|dostawca|dodavatel|prodávající|dodávateľ|predávajúci|furnizor|vânzător|számlakibocsátó|kibocsátó|eladó|szolgáltató neve|prodavatelj|dobavljač|izdavatelj|prodajalec|dobavitelj|izdajatelj|müüja|tarnija|pārdevējs|piegādātājs|pakalpojuma sniedzējs|pardavėjas|tiekėjas|доставчик|продавач|satıcı)(?![\p{L}])"#)
+    /// Fußzeilen wie „A számlát kiállító programot készítette: …“ nennen den Hersteller des Rechnungsprogramms.
+    static let software = folded(#"\b(?:program|logiciel|software|szoftver|softver|ohjelm)"#)
+    /// Zeile mit Postleitzahl und Ort: 2950 Vedbæk, 821 09 Bratislava, 00-950 Warszawa, LV-1010 Rīga.
+    static let postalCode = #"^\s*(?:[A-Z]{1,2}-)?(?:\d{4,5}|\d{3}\s\d{2}|\d{2}-\d{3})\s+\p{L}{2}"#
+
     // MARK: Datum
 
     /// Monatsanfänge je Sprache; der längste passende zählt, damit etwa „července“ nicht als „červen“ gilt.
@@ -106,7 +113,12 @@ enum ForeignWords {
 
     static let dateLabel = folded(#"\b(?:date|fecha|data|datum|dato|dátum|datums|kuupäev|päiväys|päivämäärä|pvm|kelt|keltezés|дата|tarih)"#)
     static let issueDate = folded(#"\b(?:date de (?:la )?facture|date d'(?:émission|facturation)|(?:fecha|data) de (?:emisi[óo]n|emissão|expedición|la factura|factura)|data (?:della )?(?:fattura|emissione|documento)|data da fatura|factuurdatum|fakturadato|fakturadatum|laskun päiv|data (?:wystawienia|faktury|emiterii|facturii)|datum (?:vystavení|izdavanja|izdaje|računa)|dátum vystavenia|számla kelte|kiállítás|arve kuupäev|rēķina datums|sąskaitos data|дата на издаване|(?:fatura|düzenleme) tarihi)"#)
-    static let otherDate = folded(#"échéance|livraison|règlement|payée? le|valable|naissance|vencimiento|entrega|validez|válid[oa]|pagado|scaden|consegna|valid[oa]|pagato|vencimento|validade|pago em|verval|leverdatum|leverings|geldig|betaald|forfald|gyldig|betalt|förfall|leverans|giltig|betald|eräpäiv|toimitus|voimassa|maksettu|termin|płatnoś|dostaw|sprzedaży|ważn|zapłac|splatn|dodání|dodania|plnění|platnos|uhrazen|scaden|livrar|valabil|achitat|fizetési|határid|esedékes|teljesítés|érvényes|dospije|isporuk|vrijedi|zapadl|rok plačila|dobave|maksetähta|tarne|kehtiv|apmaks|piegād|derīg|apmokėti|terminas|pristatym|galioja|падеж|плащане|доставк|валид|son ödeme|vade|teslim|geçerli|doğum"#)
+    static let otherDate = folded(#"échéance|limite|paiement|prélèvement|livraison|règlement|payée? le|valable|naissance|vencimiento|entrega|validez|válid[oa]|pagado|scaden|consegna|valid[oa]|pagato|vencimento|validade|pago em|verval|leverdatum|leverings|geldig|betaald|forfald|gyldig|betalt|förfall|leverans|giltig|betald|eräpäiv|toimitus|voimassa|maksettu|termin|płatnoś|dostaw|sprzedaży|ważn|zapłac|splatn|dodání|dodania|plnění|platnos|uhrazen|scaden|livrar|valabil|achitat|fizetési|határid|esedékes|teljesítés|érvényes|dospije|isporuk|vrijedi|zapadl|rok plačila|dobave|maksetähta|tarne|kehtiv|apmaks|piegād|derīg|apmokėti|terminas|pristatym|galioja|падеж|плащане|доставк|валид|son ödeme|vade|teslim|geçerli|doğum|p[ée]riod|perioad|időszak|razdobl|obdob|okres|laikotarp|jakso|kausi|период|dönem"#)
+
+    /// Überschrift mit Nummer, hinter der das Belegdatum steht: „Facture n° 123 du 2 juillet 2015“, „Rechnung Nr. 123 vom 1.10.2018“.
+    static let titleBeforeDate = folded(#"^(?:\p{L}*rechnung|facture|factura|fattura|fatura|factuur|faktura|faktúra|račun|avoir|invoice)\s*(?:n|č|br|št|#).{1,40}\s(?:vom|du|del|de|van|dne|zo dňa|z dnia|od|din|dated)\s*$"#)
+    /// Als Überschrift einer Gutschrift, nicht als Verb: „Avoir AV-2017-0005“.
+    static let avoir = #"^avoir\s+\S*\d"#
 
     /// Ausgeschriebene Daten in `text`, das schon durch `folded` gelaufen ist: Tag, Monat, Jahr und Fundstelle.
     static func dates(in text: String, language: String) -> [(day: Int?, month: Int?, year: Int?, range: Range<String.Index>)] {

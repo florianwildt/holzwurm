@@ -32,7 +32,8 @@ enum TextReader {
                 let box = CGRect(x: part.minX + local.minX * part.width, y: part.minY + (1 - local.maxY) * part.height, width: local.width * part.width, height: local.height * part.height)
                 // In der Überlappung zählt jede Zeile einmal, und zwar aus dem Abschnitt, in dem sie weiter innen liegt.
                 guard part.owns(box) else { continue }
-                lines.append(TextLine(text: candidate.string, box: box, confidence: candidate.confidence))
+                let text = isGarbled(candidate.string) ? await readAgain(candidate.string, at: local, in: piece, request) ?? candidate.string : candidate.string
+                lines.append(TextLine(text: text, box: box, confidence: candidate.confidence))
                 guard candidate.confidence >= 0.4 else { continue }
                 // Die Ecken folgen der Leserichtung und verraten so, wie herum die Zeile steht.
                 let angle = atan2((observation.topRight.y - observation.topLeft.y) * CGFloat(piece.height), (observation.topRight.x - observation.topLeft.x) * CGFloat(piece.width))
@@ -41,6 +42,18 @@ enum TextReader {
         }
         let best = votes.indices.max { votes[$0] < votes[$1] } ?? 0, total = votes.reduce(0, +)
         return Reading(lines: lines, uprightTurns: votes[best] >= 12 && votes[best] * 10 >= total * 7 ? best : nil)
+    }
+
+    /// Vision ersetzt oder ergänzt am Ende von Zahlen manchmal Zeichen: „28/07/202ął“, „16.11.2015îŘŚ“.
+    private static func isGarbled(_ text: String) -> Bool { text.contains(#/\d[\u{00C0}-\u{017F}]/#) }
+
+    /// Der enge Ausschnitt allein wird meist richtig gelesen. Er gilt nur, wenn der unversehrte Anfang übereinstimmt.
+    private static func readAgain(_ text: String, at local: CGRect, in piece: CGImage, _ request: RecognizeTextRequest) async -> String? {
+        let width = CGFloat(piece.width), height = CGFloat(piece.height), rim = local.height * height * 0.4
+        let area = CGRect(x: local.minX * width, y: (1 - local.maxY) * height, width: local.width * width, height: local.height * height).insetBy(dx: -rim, dy: -rim).integral
+        guard let cut = text.firstMatch(of: #/\d[\u{00C0}-\u{017F}]/#), let crop = piece.cropping(to: area) else { return nil }
+        let intact = text[..<cut.range.lowerBound], found = (try? await ImageRequestHandler(crop).perform(request)) ?? []
+        return found.compactMap { $0.topCandidates(1).first?.string }.first { $0.hasPrefix(intact) && !isGarbled($0) }
     }
 
     /// Vision verkleinert sehr lange Seiten so stark, dass Schrift verloren geht. Lange Bons werden deshalb in Abschnitten gelesen,
