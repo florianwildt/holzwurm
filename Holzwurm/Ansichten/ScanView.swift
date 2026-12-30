@@ -88,6 +88,7 @@ struct ScanView: View {
         Task {
             var photos: [Data] = []
             for item in items { if let data = try? await item.loadTransferable(type: Data.self) { photos.append(data) } }
+            await session.leaving?.value
             session.add(photos)
             isImporting = false
             if photos.count < items.count { session.problem = String(localized: "Nicht alle Fotos konnten geladen werden.") }

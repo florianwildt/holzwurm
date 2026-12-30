@@ -44,6 +44,8 @@ import UIKit
     private(set) var details = DocumentDetails()
     private(set) var detailsAreReady = false
     private(set) var isSaving = false
+    /// Sichert einen neuen Scan, dessen Prüfung verlassen wurde. Solange nimmt die Kamera nichts Neues auf.
+    private(set) var leaving: Task<Void, Never>?
     var favoriteID: UUID?
     var name = ""
     var problem: String?
@@ -150,10 +152,15 @@ import UIKit
     func reset() {
         worker?.cancel(); worker = nil
         for page in pages { try? FileManager.default.removeItem(at: page.original) }
-        pages = []; currentID = nil; details = DocumentDetails(); detailsAreReady = false
+        pages = []; currentID = nil
+        resetDetails()
+        persist()
+    }
+
+    private func resetDetails() {
+        details = DocumentDetails(); detailsAreReady = false
         name = ""; favoriteID = nil; readLines = nil
         customName = false; customType = false; customIssuer = false; customFavorite = false
-        persist()
     }
 
     /// Entfernt die Arbeitskopien eines bearbeiteten Dokuments.
@@ -280,6 +287,7 @@ import UIKit
         guard isReady, !isSaving else { return false }
         isSaving = true
         defer { isSaving = false }
+        let all = Set(pages.map(\.id))
         let done = pages.filter { $0.finished != nil }, finished = done.compactMap(\.finished), title = name
         guard !finished.isEmpty, let pdf = await Task.detached(priority: .userInitiated, operation: { PDFWriter.pdf(finished, title: title) }).value else {
             problem = String(localized: "Das PDF konnte nicht erstellt werden."); return false
@@ -293,13 +301,18 @@ import UIKit
                 keepOriginals(of: done, scan: pdf, for: saved)
             }
         } catch { problem = error.localizedDescription; return false }
-        if entry == nil { reset() } else { close() }
+        if entry != nil { close() } else if all.isSuperset(of: pages.map(\.id)) { reset() } else {
+            // Während des Sicherns aufgenommene Seiten beginnen einen neuen Scan.
+            resetDetails()
+            remove(all)
+        }
         return true
     }
 
-    /// Sichert Änderungen an einem gesicherten Dokument im Hintergrund, wenn der Editor verlassen wird.
+    /// Sichert im Hintergrund, wenn die Prüfung oder der Editor verlassen wird; bei einem gesicherten Dokument nur Änderungen.
     func saveOnLeaving() {
-        guard let entry, !isClosed, !isSaving else { return }
+        guard let entry else { saveNewScan(); return }
+        guard !isClosed, !isSaving else { return }
         isClosed = true
         let states = pages.map { PageState(id: $0.id, recipe: $0.recipe) }
         // Ohne Seiten bleibt das Dokument, wie es war.
@@ -315,6 +328,20 @@ import UIKit
             guard !pages.contains(where: \.isUnreadable) else { library.problem = String(localized: "Das PDF konnte nicht erstellt werden."); return }
             if await !save() { library.problem = problem }
         }
+    }
+
+    /// Misslingt es, bleiben die Seiten im laufenden Scan.
+    private func saveNewScan() {
+        guard !pages.isEmpty, !isSaving, leaving == nil else { return }
+        let id = UUID()
+        library.saveInBackground(id) { [self] in
+            while !isReady, !pages.isEmpty { work(); await worker?.value }
+            _ = await save()
+            // Die Kamera ist verlassen; gemeldet wird in der Dokumentenliste.
+            if let problem { library.problem = problem; self.problem = nil }
+            leaving = nil
+        }
+        leaving = library.backgroundSave(id)
     }
 
     /// Das Dokument ist schon sicher; fehlt ein Original, wird das gemeldet, aber nichts zurückgenommen.

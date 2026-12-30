@@ -78,6 +78,7 @@ struct RootView: View {
         defer { isReceiving = false; hasReceived = true }
         let items = await Task.detached { Inbox.items() }.value
         guard !items.isEmpty else { return }
+        await session.leaving?.value
         var firstPage: UUID?, document: UUID?
         for item in items {
             if !item.isPDF { let page = session.add(moving: item.url); firstPage = firstPage ?? page; continue }
@@ -122,15 +123,16 @@ struct RootView: View {
         }
     }
 
-    /// Zurück zur Bibliothek; der laufende Scan bleibt erhalten.
+    /// Zurück zur Bibliothek; der laufende Scan wird dabei gesichert.
     private var libraryButton: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { Button("Dokumente", systemImage: "chevron.backward", action: openLibrary) }
     }
 
-    /// Nach dem Sichern geht es in die Dokumentenliste, nicht zurück zur Kamera.
-    private func openLibrary() { showsReview = false; openedDocument = nil; showsDocuments = true }
+    /// Nach dem Sichern geht es in die Dokumentenliste, nicht zurück zur Kamera. Noch nicht Gesichertes wird im Hintergrund gesichert.
+    private func openLibrary() { session.saveOnLeaving(); showsReview = false; openedDocument = nil; showsDocuments = true }
 
     private func scanner(done: (() -> Void)?) -> some View {
-        ScanView(session: session, camera: camera, isActive: !isCovered, openDocuments: { showsDocuments = true }, openSettings: done == nil ? nil : { showsSettings = true }, done: done)
+        ScanView(session: session, camera: camera, isActive: !isCovered && session.leaving == nil, openDocuments: openLibrary, openSettings: done == nil ? nil : { showsSettings = true }, done: done)
+            .disabled(session.leaving != nil)
     }
 }
