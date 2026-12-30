@@ -1,0 +1,12 @@
+.DS_Store
+xcuserdata/
+*.xcuserstate
+build/
+DerivedData/
+
+# Nur lokal
+Entwuerfe/
+Releases/
+CLAUDE.md
+AGENTS.md
+.claude/

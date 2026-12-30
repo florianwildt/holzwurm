@@ -1,0 +1,358 @@
+import CoreTransferable
+import Observation
+import PDFKit
+import UIKit
+
+/// Eine aufgenommene Seite. Das Originalfoto liegt bis zum Sichern in der App und wandert dann auf Wunsch zu den Originalen.
+@MainActor @Observable final class ScanPage: Identifiable {
+    let id: UUID
+    let original: URL
+    var recipe: PageRecipe
+    /// Von Hand gesetzte Ecken und Drehungen ändert die App nicht mehr.
+    var cornersAreManual: Bool
+    var turnsAreManual: Bool
+    /// Das Original ist das Bild aus dem gesicherten PDF. Bleibt die Seite unverändert, wird es nicht neu komprimiert.
+    var isStored = false
+    /// Seitenzahl im gesicherten PDF, wenn die Seite von dort stammt.
+    var storedNumber: Int?
+    /// Automatisch erkannte Ecken; bleiben beim Verschieben von Hand erhalten.
+    @ObservationIgnored var detected: Quad?
+    var cornersAreChecked = false
+    var preview: UIImage?
+    var isUnreadable = false
+    @ObservationIgnored var finished: FinishedPage?
+    var finishedKey: Key?
+
+    struct Key: Equatable { var recipe: PageRecipe; var compression: Compression }
+
+    init(id: UUID = UUID(), original: URL, recipe: PageRecipe, isManual: Bool = false) {
+        self.id = id; self.original = original; self.recipe = recipe
+        cornersAreManual = isManual; turnsAreManual = isManual
+    }
+
+    func needsWork(_ compression: Compression) -> Bool {
+        !isUnreadable && (preview == nil || !(cornersAreChecked || cornersAreManual) || finishedKey != Key(recipe: recipe, compression: compression))
+    }
+}
+
+/// Der laufende Scan: sammelt Seiten, optimiert sie im Hintergrund, liest Text und schlägt Name und Ziel vor.
+@MainActor @Observable final class ScanSession {
+    private(set) var pages: [ScanPage] = []
+    var currentID: UUID?
+    private(set) var details = DocumentDetails()
+    private(set) var detailsAreReady = false
+    private(set) var isSaving = false
+    var favoriteID: UUID?
+    var name = ""
+    var problem: String?
+    /// Gesetzt, wenn ein bereits gesichertes Dokument bearbeitet wird.
+    let entry: DocumentEntry?
+
+    @ObservationIgnored private var customName = false
+    @ObservationIgnored private var customType = false
+    @ObservationIgnored private var customIssuer = false
+    @ObservationIgnored private var customFavorite = false
+    /// Zuletzt ausgewerteter Text, damit weitere Seiten keine neue Auswertung auslösen.
+    @ObservationIgnored private var readLines: [TextLine]?
+    @ObservationIgnored private var readResult = DocumentDetails()
+    @ObservationIgnored private var worker: Task<Void, Never>?
+    @ObservationIgnored private let folder: URL
+    let settings: AppSettings
+    let library: Library
+
+    private struct Record: Codable { var id: UUID; var recipe: PageRecipe; var cornersAreManual, turnsAreManual: Bool; var detected: Quad? }
+
+    init(settings: AppSettings, library: Library, editing entry: DocumentEntry? = nil) {
+        self.settings = settings; self.library = library; self.entry = entry
+        folder = entry == nil ? URL.applicationSupportDirectory.appendingPathComponent("Scan", isDirectory: true)
+            : FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if entry == nil { restore() } else { loadEntry() }
+    }
+
+    var isReady: Bool { !pages.isEmpty && detailsAreReady && !pages.contains { $0.needsWork(settings.compression) } }
+    var byteCount: Int? { isReady ? pages.reduce(0) { $0 + ($1.finished?.jpeg.count ?? 0) } : nil }
+    var currentIndex: Int { pages.firstIndex { $0.id == currentID } ?? 0 }
+
+    // MARK: Seiten
+
+    func add(_ data: Data) {
+        let id = UUID(), url = folder.appendingPathComponent("\(id.uuidString).jpg")
+        do { try data.write(to: url, options: .atomic) } catch { problem = error.localizedDescription; return }
+        append(id, url)
+        currentID = id
+    }
+
+    /// Fügt vorhandene Fotos in ihrer Reihenfolge an und zeigt das erste davon.
+    func add(_ photos: [Data]) {
+        let first = pages.count
+        for photo in photos { add(photo) }
+        if pages.indices.contains(first) { currentID = pages[first].id }
+    }
+
+    /// Übernimmt eine Bilddatei, ohne sie zu kopieren.
+    func add(moving file: URL) -> UUID? {
+        let id = UUID(), url = folder.appendingPathComponent("\(id.uuidString).jpg")
+        do { try FileManager.default.moveItem(at: file, to: url) } catch { problem = error.localizedDescription; return nil }
+        append(id, url)
+        return id
+    }
+
+    private func append(_ id: UUID, _ url: URL) {
+        pages.append(ScanPage(id: id, original: url, recipe: PageRecipe(color: settings.color, fillsCorners: settings.fillsCorners)))
+        changed()
+    }
+
+    func remove(_ ids: Set<UUID>) {
+        let position = currentIndex
+        for page in pages where ids.contains(page.id) { try? FileManager.default.removeItem(at: page.original) }
+        pages.removeAll { ids.contains($0.id) }
+        if !pages.contains(where: { $0.id == currentID }) { currentID = pages.isEmpty ? nil : pages[min(position, pages.count - 1)].id }
+        if pages.isEmpty { reset() } else { changed() }
+    }
+
+    func rotate(_ ids: Set<UUID>, by turns: Int) {
+        for page in pages where ids.contains(page.id) {
+            page.recipe.turns = (page.recipe.turns + turns + 4) % 4
+            page.turnsAreManual = true
+            // Sofort sichtbar; die endgültige Fassung folgt im Hintergrund.
+            if let image = page.preview?.cgImage { page.preview = UIImage(cgImage: ImageTools.rotated(image, quarterTurns: turns)) }
+        }
+        changed()
+    }
+
+    func setColor(_ ids: Set<UUID>, _ color: PageColor) {
+        for page in pages where ids.contains(page.id) { page.recipe.color = color }
+        changed()
+    }
+
+    func setCrop(_ page: ScanPage, quad: Quad?, turns: Int, color: PageColor) {
+        if let quad { page.recipe.quad = quad; page.cornersAreManual = true }
+        if page.recipe.turns != turns { page.recipe.turns = turns; page.turnsAreManual = true }
+        page.recipe.color = color
+        changed()
+    }
+
+    func reset() {
+        worker?.cancel(); worker = nil
+        for page in pages { try? FileManager.default.removeItem(at: page.original) }
+        pages = []; currentID = nil; details = DocumentDetails(); detailsAreReady = false
+        name = ""; favoriteID = nil; readLines = nil
+        customName = false; customType = false; customIssuer = false; customFavorite = false
+        persist()
+    }
+
+    /// Entfernt die Arbeitskopien eines bearbeiteten Dokuments.
+    func close() {
+        worker?.cancel()
+        if entry != nil { try? FileManager.default.removeItem(at: folder) }
+    }
+
+    private func changed() { detailsAreReady = false; persist(); work() }
+
+    // MARK: Hintergrundarbeit
+
+    func work() {
+        guard worker == nil else { return }
+        worker = Task {
+            while !Task.isCancelled {
+                let compression = settings.compression
+                // Zuerst bekommt jede Seite schnell ein Bild, danach folgt die gründliche Fassung.
+                guard let page = pages.first(where: { $0.preview == nil && !$0.isUnreadable }) ?? pages.first(where: { $0.needsWork(compression) }) else { break }
+                if page.preview == nil { await prepare(page) } else { await optimize(page, compression) }
+            }
+            guard !Task.isCancelled else { return }
+            if !pages.isEmpty { await readDetails() }
+            guard !Task.isCancelled else { return }
+            worker = nil
+            if pages.contains(where: { $0.needsWork(settings.compression) }) || (!pages.isEmpty && !detailsAreReady) { work() }
+        }
+    }
+
+    private func prepare(_ page: ScanPage) async {
+        let url = page.original, recipe = page.recipe, manual = page.cornersAreManual
+        let result = await Self.quickLook(url, recipe, detects: !manual)
+        guard let result else { page.isUnreadable = true; problem = String(localized: "Eine Seite ist nicht lesbar und wird nicht mitgesichert."); return }
+        if !page.cornersAreManual, page.recipe == recipe { page.recipe = result.recipe; page.detected = result.recipe.quad; page.cornersAreChecked = true }
+        page.preview = result.preview
+    }
+
+    private func optimize(_ page: ScanPage, _ compression: Compression) async {
+        let url = page.original, recipe = page.recipe
+        let detects = !page.cornersAreManual && !page.cornersAreChecked, turns = !page.turnsAreManual
+        guard let result = await Self.fullPass(url, recipe, compression, detects: detects, turns: turns, isStored: page.isStored) else { page.isUnreadable = true; return }
+        // Hat der Nutzer inzwischen etwas geändert, zählt seine Fassung; die Schleife rechnet neu.
+        guard page.recipe == recipe else { return }
+        page.cornersAreChecked = true
+        if detects { page.detected = result.recipe.quad }
+        page.recipe = result.recipe
+        page.preview = result.preview
+        page.finished = result.finished
+        page.finishedKey = ScanPage.Key(recipe: result.recipe, compression: compression)
+        persist()
+    }
+
+    nonisolated private static func quickLook(_ url: URL, _ recipe: PageRecipe, detects: Bool) async -> (recipe: PageRecipe, preview: UIImage)? {
+        guard let image = ImageTools.load(url, maxDimension: 1600) else { return nil }
+        var recipe = recipe
+        if detects, let quad = await CornerDetector.thorough(image) { recipe.quad = quad }
+        return (recipe, UIImage(cgImage: PageProcessor.render(image, recipe)))
+    }
+
+    nonisolated private static func fullPass(_ url: URL, _ recipe: PageRecipe, _ compression: Compression, detects: Bool, turns: Bool, isStored: Bool) async -> (recipe: PageRecipe, preview: UIImage, finished: FinishedPage)? {
+        guard let image = ImageTools.load(url) else { return nil }
+        var recipe = recipe
+        if detects, let quad = await CornerDetector.thorough(image) { recipe.quad = quad }
+        var page = PageProcessor.render(image, recipe)
+        var reading = await TextReader.read(page)
+        if turns, let needed = reading.uprightTurns, needed != 0 {
+            recipe.turns = (recipe.turns + needed) % 4
+            page = ImageTools.rotated(page, quarterTurns: needed)
+            reading = await TextReader.read(page)
+        }
+        let stored = isStored && recipe.leavesPageUnchanged ? try? Data(contentsOf: url) : nil
+        guard let finished = stored.map({ FinishedPage(jpeg: $0, pixelWidth: image.width, pixelHeight: image.height, lines: reading.lines) })
+                ?? PageProcessor.finish(page, color: recipe.color, compression: compression, lines: reading.lines) else { return nil }
+        return (recipe, UIImage(cgImage: ImageTools.scaled(page, maxDimension: 1600)), finished)
+    }
+
+    // MARK: Name und Ziel
+
+    private func readDetails() async {
+        let lines = pages.first { $0.finished?.lines.isEmpty == false }?.finished?.lines ?? []
+        var found: DocumentDetails
+        if let entry {
+            found = DocumentDetails(type: entry.type, issuer: entry.issuer, date: entry.date, typeIsSure: true, issuerIsSure: true)
+        } else {
+            if readLines != lines {
+                let result = await DocumentReader.details(lines, known: library.issuers)
+                guard !Task.isCancelled else { return }
+                readLines = lines; readResult = result
+            }
+            found = readResult
+        }
+        guard !Task.isCancelled else { return }
+        if customType { found.type = details.type; found.typeIsSure = true }
+        if customIssuer { found.issuer = details.issuer; found.issuerIsSure = true }
+        details = found
+        if let entry, !customName, name.isEmpty { name = entry.name; customName = true; favoriteID = entry.favoriteID; customFavorite = true }
+        updateSuggestions()
+        detailsAreReady = true
+    }
+
+    private func updateSuggestions() {
+        if !customName { name = FileNaming.name(date: details.date ?? .now, type: details.type, issuer: details.issuer) }
+        if !customFavorite { favoriteID = library.suggestedFavorite(for: details) }
+    }
+
+    func rename(_ text: String) { name = text; customName = true }
+    func setType(_ type: DocumentType) { details.type = type; details.typeIsSure = true; customType = true; updateSuggestions() }
+    func setIssuer(_ issuer: String) {
+        details.issuer = issuer.trimmingCharacters(in: .whitespaces).nonEmpty; details.issuerIsSure = true; customIssuer = true
+        updateSuggestions()
+    }
+    func setFavorite(_ id: UUID?) { favoriteID = id; customFavorite = true }
+
+    // MARK: Teilen
+
+    /// Der aktuelle Stand zum Weitergeben, auch ohne ihn vorher zu sichern.
+    var shared: SharedScan? { isReady && pages.contains { $0.finished != nil } ? SharedScan(pages: pages.compactMap(\.finished), name: FileNaming.sanitized(name)) : nil }
+
+    // MARK: Sichern
+
+    /// Schreibt das PDF. Erst wenn es sicher liegt, verlassen die Originale den laufenden Scan.
+    func save() async -> Bool {
+        guard isReady, !isSaving else { return false }
+        isSaving = true
+        defer { isSaving = false }
+        let done = pages.filter { $0.finished != nil }, finished = done.compactMap(\.finished), title = name
+        guard !finished.isEmpty, let pdf = await Task.detached(priority: .userInitiated, operation: { PDFWriter.pdf(finished, title: title) }).value else {
+            problem = String(localized: "Das PDF konnte nicht erstellt werden."); return false
+        }
+        do {
+            library.learn(issuer: details.issuerIsSure ? details.issuer : nil, from: finished[0].lines, favoriteID: favoriteID, favoriteWasChosen: customFavorite && entry == nil)
+            let saved = try await library.store(pdf, name: name, details: details, pages: finished.map { $0.lines.map(\.text).joined(separator: "\n") }, favoriteID: favoriteID, replacing: entry)
+            if entry != nil {
+                await library.updateOriginals(of: saved, scan: pdf, pages: done.map { ($0.storedNumber, $0.recipe) })
+            } else if settings.keepsOriginals {
+                keepOriginals(of: done, scan: pdf, for: saved)
+            }
+        } catch { problem = error.localizedDescription; return false }
+        if entry == nil { reset() } else { close() }
+        return true
+    }
+
+    /// Das Dokument ist schon sicher; fehlt ein Original, wird das gemeldet, aber nichts zurückgenommen.
+    private func keepOriginals(of done: [ScanPage], scan: Data, for saved: DocumentEntry) {
+        let record = OriginalsRecord(pages: done.map { OriginalsRecord.Page(recipe: $0.recipe, detected: $0.detected, cornersAreManual: $0.cornersAreManual, turnsAreManual: $0.turnsAreManual) }, scan: Originals.checksum(scan))
+        do { try Originals.stage(done.map(\.original), record, for: saved.id) } catch { problem = error.localizedDescription }
+        Task { await library.exportOriginals() }
+    }
+
+    // MARK: Unterbrochene Scans
+
+    private var recordFile: URL { folder.appendingPathComponent("Scan.json") }
+
+    private func persist() {
+        guard entry == nil else { return }
+        let records = pages.map { Record(id: $0.id, recipe: $0.recipe, cornersAreManual: $0.cornersAreManual, turnsAreManual: $0.turnsAreManual, detected: $0.detected) }
+        try? JSONEncoder().encode(records).write(to: recordFile, options: .atomic)
+    }
+
+    private func restore() {
+        guard let data = try? Data(contentsOf: recordFile), let records = try? JSONDecoder().decode([Record].self, from: data) else { return }
+        pages = records.compactMap { record in
+            let url = folder.appendingPathComponent("\(record.id.uuidString).jpg")
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            let page = ScanPage(id: record.id, original: url, recipe: record.recipe)
+            page.cornersAreManual = record.cornersAreManual; page.turnsAreManual = record.turnsAreManual; page.detected = record.detected
+            return page
+        }
+        currentID = pages.last?.id
+        if !pages.isEmpty { work() }
+    }
+
+    private func loadEntry() {
+        guard let entry else { return }
+        let folder = folder
+        Task {
+            let files = await Task.detached(priority: .userInitiated) { () -> [(url: URL, isStored: Bool, number: Int)] in
+                guard let document = PDFDocument(url: entry.url) else { return [] }
+                return (0..<document.pageCount).compactMap { number in
+                    let url = folder.appendingPathComponent("\(number).jpg")
+                    guard let page = document.page(at: number) else { return nil }
+                    if let data = PDFImages.storedJPEG(of: page), (try? data.write(to: url)) != nil { return (url, true, number) }
+                    guard let image = PDFImages.image(of: page, maxDimension: 2500), let data = ImageTools.jpeg(image, quality: 0.92),
+                          (try? data.write(to: url)) != nil else { return nil }
+                    return (url, false, number)
+                }
+            }.value
+            guard !files.isEmpty else { problem = String(localized: "Das Dokument konnte nicht geöffnet werden."); return }
+            pages = files.map { file in
+                let page = ScanPage(original: file.url, recipe: PageRecipe(fillsCorners: settings.fillsCorners, isFinished: true), isManual: true)
+                page.isStored = file.isStored; page.storedNumber = file.number
+                return page
+            }
+            currentID = pages.first?.id
+            work()
+        }
+    }
+}
+
+/// Schreibt das PDF erst, wenn im Teilen-Menü ein Ziel gewählt ist.
+struct SharedScan: Transferable {
+    let pages: [FinishedPage]
+    let name: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .pdf) { scan in
+            guard let pdf = PDFWriter.pdf(scan.pages, title: scan.name) else { throw CocoaError(.fileWriteUnknown) }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent(scan.name + ".pdf")
+            try pdf.write(to: file, options: .atomic)
+            return SentTransferredFile(file)
+        }
+        .suggestedFileName { $0.name + ".pdf" }
+    }
+}
