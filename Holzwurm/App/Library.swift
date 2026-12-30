@@ -221,7 +221,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
             await renameOriginals(of: entry.id)
             // Auch eine spätere Berichtigung gilt für die nächsten Belege.
             if let issuer = details.issuer?.nonEmpty, issuer != entry.issuer {
-                let lines = await Task.detached { await Self.firstPage(url) }.value
+                let lines = await Task.detached { await Self.firstPage(pdf) }.value
                 learn(issuer: issuer, from: lines, favoriteID: nil, favoriteWasChosen: false)
                 save()
             }
@@ -339,8 +339,8 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     }
 
     /// Der Text der ersten Seite mit seiner Lage.
-    nonisolated private static func firstPage(_ url: URL) async -> [TextLine] {
-        guard let page = PDFDocument(url: url)?.page(at: 0), let image = PDFImages.image(of: page, maxDimension: 2000) else { return [] }
+    nonisolated private static func firstPage(_ pdf: Data) async -> [TextLine] {
+        guard let page = PDFDocument(data: pdf)?.page(at: 0), let image = PDFImages.image(of: page, maxDimension: 2000) else { return [] }
         return await TextReader.read(image).lines
     }
 
