@@ -9342,7 +9342,7 @@
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Завъртане наляво"
+            "value" : "Въртене наляво"
           }
         },
         "cs" : {
@@ -9432,7 +9432,7 @@
         "mt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dawwar lejn ix-xellug"
+            "value" : "Dawwar xellug"
           }
         },
         "nl" : {
@@ -9450,7 +9450,7 @@
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rodar para a esquerda"
+            "value" : "Rodar à esquerda"
           }
         },
         "ro" : {
@@ -11414,7 +11414,7 @@
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Завъртане надясно"
+            "value" : "Въртене надясно"
           }
         },
         "cs" : {
@@ -11504,7 +11504,7 @@
         "mt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dawwar lejn il-lemin"
+            "value" : "Dawwar lemin"
           }
         },
         "nl" : {
@@ -11522,7 +11522,7 @@
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rodar para a direita"
+            "value" : "Rodar à direita"
           }
         },
         "ro" : {
