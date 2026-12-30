@@ -213,6 +213,7 @@ private struct SaveCard: View {
     @State private var editsIssuer = false
     @State private var issuer = ""
     @State private var picksFolder = false
+    @State private var stacksFields = false
 
     var body: some View {
         // Unter der senkrechten Systemleiste rückt die Karte enger zusammen, damit beide Platz haben.
@@ -220,7 +221,7 @@ private struct SaveCard: View {
             if let minimize { Button(action: minimize) { Handle().frame(maxWidth: .infinity, minHeight: 16).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Angaben ausblenden") }
             name
             Divider()
-            HStack(spacing: 0) { type.layoutPriority(1); Spacer(minLength: 12); company }
+            fields
             Divider()
             target
             HStack(spacing: 12) {
@@ -276,6 +277,21 @@ private struct SaveCard: View {
                 Image(systemName: "pencil").foregroundStyle(.tint)
             }.contentShape(.rect)
         }.buttonStyle(.plain).accessibilityHint("Dateinamen ändern")
+    }
+
+    /// Passen Typ und Unternehmen nicht nebeneinander, steht das Unternehmen darunter.
+    /// Entschieden wird im Hintergrund an der gezeichneten Breite: Neben der senkrechten Systemleiste misst das System die Karte schmaler, als es sie zeichnet, und ließe sonst unten eine Lücke.
+    private var fields: some View {
+        Group {
+            if stacksFields { VStack(alignment: .leading, spacing: 10) { type; company } } else { HStack(spacing: 0) { type; Spacer(minLength: 12); company } }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { type; company }.onAppear { stacksFields = false }
+                Color.clear.onAppear { stacksFields = true }
+            }.hidden()
+        }
     }
 
     private var type: some View {
