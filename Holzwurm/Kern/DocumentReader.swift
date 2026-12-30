@@ -137,6 +137,7 @@ enum DocumentReader {
     private static func type(_ lines: [TextLine]) -> (DocumentType?, Bool) {
         let heights = lines.map(\.box.height).sorted(), typical = heights.isEmpty ? 0 : heights[heights.count / 2]
         let german = lines.map { $0.text.lowercased() }, english = german.map(withoutMisleading)
+        let foreign = ForeignWords.language(of: lines), plain = foreign == nil ? [] : lines.map { ForeignWords.folded($0.text) }
         var refersToInvoice = false, isTitledInvoice = false
         var scores: [(DocumentType, Double)] = DocumentType.allCases.map { type in
             var sum = type.germanKeywords.reduce(0.0) { sum, keyword in
@@ -158,12 +159,23 @@ enum DocumentReader {
                     return keyword.1 * (isHeadline && isLarge ? 3 : isHeadline ? 1.6 : 0.6)
                 }.max() ?? 0)
             }
+            if foreign != nil {
+                sum += (ForeignWords.keywords[type] ?? []).map { keyword in
+                    zip(lines, plain).map { line, text -> Double in
+                        guard let range = ForeignWords.range(of: keyword.0, in: text) else { return 0 }
+                        let isHeadline = range.lowerBound == text.startIndex && text.count < keyword.0.count + 24
+                        let isLarge = line.box.height > typical * 1.35
+                        if isHeadline, type == .creditNote || type == .reminder { refersToInvoice = true }
+                        return keyword.1 * (isHeadline && isLarge ? 3 : isHeadline ? 1.6 : 0.6)
+                    }.max() ?? 0
+                }.max() ?? 0
+            }
             return (type, sum)
         }
         // Gutschrift und Mahnung nennen Nummer und Datum der Rechnung, auf die sie sich beziehen.
         if refersToInvoice, !isTitledInvoice, let index = scores.firstIndex(where: { $0.0 == .invoice }) { scores[index].1 *= 0.5 }
         scores.sort { $0.1 > $1.1 }
-        guard let best = scores.first, best.1 >= 0.9 else { return (nil, false) }
+        guard let best = scores.first, best.1 >= 0.89 else { return (nil, false) }
         return (best.0, best.1 >= 2.4 && best.1 >= scores[1].1 * 1.4)
     }
 
@@ -178,21 +190,24 @@ enum DocumentReader {
     /// Anschriften mit „CA 94103“ oder „LS1 4DY“.
     private static let foreignAddress = #"\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\s*$|\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b"#
 
-    private static func isRecipient(_ line: TextLine, in lines: [TextLine]) -> Bool {
-        [line.text.lowercased(), label(of: line, in: lines) ?? ""].contains { $0.range(of: recipient, options: .regularExpression) != nil }
+    private static func isRecipient(_ line: TextLine, in lines: [TextLine], isForeign: Bool) -> Bool {
+        [line.text.lowercased(), label(of: line, in: lines) ?? ""].contains {
+            $0.range(of: recipient, options: .regularExpression) != nil || isForeign && ForeignWords.contains(ForeignWords.folded($0), ForeignWords.recipient)
+        }
     }
 
     private static func issuer(_ lines: [TextLine], known: KnownIssuers) -> (String?, Bool) {
         for key in fingerprints(lines) { if let name = known[key] { return (name, true) } }
         let domains = fingerprints(lines).filter { $0.contains(".") }.map { simplified(String($0.split(separator: ".").first ?? "")) }
-        let largest = lines.map(\.box.height).max() ?? 1
+        let largest = lines.map(\.box.height).max() ?? 1, isForeignText = ForeignWords.language(of: lines) != nil
         var scores: [String: Double] = [:], names: [String: String] = [:]
         for (index, line) in lines.enumerated() {
             // Absenderzeilen über der Anschrift trennen Name und Straße mit Punkten oder Strichen.
             for part in line.text.components(separatedBy: CharacterSet(charactersIn: "·•|")) {
                 let text = part.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: lead, with: "", options: [.regularExpression, .caseInsensitive])
-                guard let match = legalForm.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), let range = Range(match.range(at: 1), in: text) else { continue }
-                let name = cleaned(String(text[range])), key = simplified(name)
+                let german = legalForm.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)).flatMap { Range($0.range(at: 1), in: text) }.map { String(text[$0]) }
+                guard let found = isForeignText ? ForeignWords.companyName(in: text) ?? german : german else { continue }
+                let name = cleaned(found), key = simplified(name)
                 guard key.count >= 2 else { continue }
                 var score = 1.5
                 if line.box.midY < 0.2 { score += 1.5 }
@@ -205,7 +220,7 @@ enum DocumentReader {
                 // „12450 Market Street“ ist keine deutsche Postleitzahl; US-Absender stehen zudem oben links.
                 let isAddress = isForeign ? line.box.midY >= 0.2 : following.contains { $0.range(of: #"^\s*(D-)?\d{5}\s+\p{L}"#, options: .regularExpression) != nil }
                 if (0.1...0.4).contains(line.box.midY), line.box.minX < 0.5, isAddress, line.text == part { score -= 2 }
-                if isRecipient(line, in: lines) { score -= 4 }
+                if isRecipient(line, in: lines, isForeign: isForeignText) { score -= 4 }
                 scores[key, default: 0] += score
                 if names[key] == nil { names[key] = name }
             }
@@ -219,7 +234,8 @@ enum DocumentReader {
         let head = lines.filter { line in
             let text = line.text.lowercased()
             return line.box.midY < 0.25 && line.text.filter(\.isLetter).count >= 3 && line.text.filter(\.isNumber).count <= 2
-                && !german.contains { text.contains($0) } && !english.contains { wholeWord($0, in: text) != nil } && !isRecipient(line, in: lines)
+                && !german.contains { text.contains($0) } && !english.contains { wholeWord($0, in: text) != nil } && !isRecipient(line, in: lines, isForeign: isForeignText)
+                && !(isForeignText && ForeignWords.keywords.values.joined().contains { ForeignWords.range(of: $0.0, in: ForeignWords.folded(text)) != nil })
         }
         guard let title = head.max(by: { $0.box.height < $1.box.height }), title.box.height > 0 else { return (nil, false) }
         let name = cleaned(title.text), key = simplified(name)
@@ -273,11 +289,11 @@ enum DocumentReader {
 
     private static func date(_ lines: [TextLine], region: Locale.Region?) -> Date? {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .current
-        let latest = Date.now.addingTimeInterval(86_400 * 2), monthFirst = isMonthFirst(lines, region: region)
+        let latest = Date.now.addingTimeInterval(86_400 * 2), monthFirst = isMonthFirst(lines, region: region), foreign = ForeignWords.language(of: lines)
         func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
         var best: (date: Date, score: Int)?
         for (index, line) in lines.enumerated() {
-            let own = line.text.lowercased(), all = dates(in: own, calendar, monthFirst: monthFirst)
+            let own = foreign == nil ? line.text.lowercased() : ForeignWords.folded(line.text), all = dates(in: own, calendar, monthFirst: monthFirst, foreign: foreign)
             guard !all.isEmpty else { continue }
             let context = (index > 0 ? lines[index - 1].text.lowercased() + " " : "") + own, label = label(of: line, in: lines) ?? ""
             for (found, range) in all where found <= latest && calendar.component(.year, from: found) >= 1990 {
@@ -289,6 +305,12 @@ enum DocumentReader {
                 if has(context, issueDate) || has(label, issueDate) { score += 3 }
                 if otherDate.contains(where: { own.contains($0) || caption.contains($0) }) || has(caption, otherEnglishDate) { score -= 4 }
                 if has(before, reference) { score -= 2 }
+                if foreign != nil {
+                    let caption = ForeignWords.folded(caption), near = ForeignWords.folded(context + " " + label)
+                    if ForeignWords.contains(caption, ForeignWords.dateLabel) { score += 3 } else if ForeignWords.contains(near, ForeignWords.dateLabel) { score += 1 }
+                    if ForeignWords.contains(caption, ForeignWords.issueDate) { score += 3 }
+                    if ForeignWords.contains(caption, ForeignWords.otherDate) { score -= 6 }
+                }
                 if line.box.midY < 0.45 { score += 1 }
                 if best == nil || score > best!.score { best = (found, score) }
             }
@@ -307,13 +329,13 @@ enum DocumentReader {
             }
         }
         if month != day { return month }
-        guard let region, monthFirstRegions.contains(region.identifier) else { return false }
+        guard ForeignWords.language(of: lines) == nil, let region, monthFirstRegions.contains(region.identifier) else { return false }
         // Deutsche und britische Belege schreiben den Tag auch auf einem US-Gerät zuerst.
         let text = lines.map(\.text).joined(separator: "\n")
         return isEnglish(lines) && !text.contains("£") && wholeWord("VAT", in: text) == nil
     }
 
-    private static func dates(in text: String, _ calendar: Calendar, monthFirst: Bool) -> [(date: Date, range: Range<String.Index>)] {
+    private static func dates(in text: String, _ calendar: Calendar, monthFirst: Bool, foreign: String?) -> [(date: Date, range: Range<String.Index>)] {
         var result: [(date: Date, range: Range<String.Index>)] = []
         func add(_ day: Int?, _ month: Int?, _ year: Int?, _ range: Range<String.Index>) {
             guard let day, let month, var year, (1...31).contains(day), (1...12).contains(month) else { return }
@@ -337,6 +359,7 @@ enum DocumentReader {
         for match in text.matches(of: #/\b(\d{1,2})-([a-zä]{3,9})-(\d{4}|\d{2})\b/#) { add(Int(match.1), month(match.2), Int(match.3), match.range) }
         // May 3, 2026
         for match in text.matches(of: #/\b([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,\s*|\s+)(\d{4})\b/#) { add(Int(match.2), month(match.1), Int(match.3), match.range) }
+        if let foreign { for found in ForeignWords.dates(in: text, language: foreign) where !result.contains(where: { $0.range.overlaps(found.range) }) { add(found.day, found.month, found.year, found.range) } }
         return result
     }
 
@@ -361,9 +384,9 @@ enum DocumentReader {
         "invoice": .invoice, "receipt": .receipt, "delivery note": .deliveryNote, "order confirmation": .orderConfirmation,
         "quote": .offer, "payment reminder": .reminder, "credit note": .creditNote, "contract": .contract, "bank statement": .statement, "letter": .letter]
 
-    /// Fragt in der Sprache des Belegs; die Sprache der App spielt keine Rolle.
+    /// Fragt deutsche Belege auf Deutsch, alle anderen auf Englisch; die Sprache der App spielt keine Rolle.
     private static func askModel(_ lines: [TextLine]) async -> (type: DocumentType?, issuer: String?)? {
-        let model = SystemLanguageModel.default, english = isEnglish(lines)
+        let model = SystemLanguageModel.default, english = ForeignWords.language(of: lines) != nil || isEnglish(lines)
         guard model.isAvailable, model.supportsLocale(Locale(identifier: english ? "en_US" : "de_DE")) else { return nil }
         let text = lines.map(\.text).joined(separator: "\n")
         // Kopf und Fuß tragen die Angaben; so passt auch ein langer Beleg in das Modell.
@@ -380,8 +403,9 @@ enum DocumentReader {
             (type, name) = (answer.type, answer.issuer)
         }
         // Das Modell lässt die Rechtsform nicht immer weg.
-        let form = legalForm.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)).flatMap { Range($0.range(at: 1), in: name) }
-        let issuer = cleaned(form.map { String(name[$0]) } ?? name)
+        let form = legalForm.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)).flatMap { Range($0.range(at: 1), in: name) }.map { String(name[$0]) }
+            ?? (ForeignWords.language(of: lines) == nil ? nil : ForeignWords.companyName(in: name))
+        let issuer = cleaned(form ?? name)
         return (answerTypes[type], issuer.count >= 2 && issuer.count <= 60 ? issuer : nil)
     }
 }
