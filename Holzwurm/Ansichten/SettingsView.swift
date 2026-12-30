@@ -36,6 +36,7 @@ struct SettingsView: View {
                     }.onDelete(perform: library.removeFavorites)
                     Button("Favorit hinzufügen", systemImage: "plus") { picksFolder = true }
                 }
+                Section { Link(destination: Website.privacy) { Label("Datenschutz", systemImage: "hand.raised") } }
             }
             .navigationTitle("Einstellungen")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig", systemImage: "checkmark") { dismiss() } } }
@@ -53,6 +54,15 @@ struct SettingsView: View {
 /// Einmal wie ein echter Scan aufbereitete Beispielseite.
 private enum SamplePage {
     static let image = PageProcessor.render(SampleScene.photo(), PageRecipe(quad: Quad(corners: [CGPoint(x: 0.17, y: 0.2), CGPoint(x: 0.79, y: 0.17), CGPoint(x: 0.88, y: 0.83), CGPoint(x: 0.13, y: 0.86)])))
+}
+
+/// Datenschutz, Support und Impressum stehen auf einer Seite, in den dort vorhandenen Sprachen.
+private enum Website {
+    static var privacy: URL {
+        let pages = ["de": "datenschutz", "fr": "confidentialite", "tr": "gizlilik"]
+        let page = Bundle.main.preferredLocalizations.first.flatMap { pages[$0] } ?? "privacy"
+        return URL(string: "https://florianwildt.github.io/holzwurm/\(page)/")!
+    }
 }
 
 extension Compression {

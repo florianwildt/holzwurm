@@ -69,6 +69,7 @@ struct RootView: View {
                 await library.export()
                 await library.exportOriginals()
             }
+            .task(id: scenePhase) { if scenePhase == .active { await AgeSignal.requestIfRequired() } }
     }
 
     /// Holt ab, was über das Teilen-Menü kam: Fotos werden Seiten des laufenden Scans, PDFs kommen unverändert zu den Dokumenten.

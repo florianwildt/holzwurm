@@ -156,145 +156,145 @@
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Камерата се използва за сканиране на документи. Всички изображения остават на вашето устройство."
+            "value" : "Камерата се използва за сканиране на документи."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotoaparát slouží ke skenování dokumentů. Všechny obrázky zůstávají na vašem zařízení."
+            "value" : "Fotoaparát slouží ke skenování dokumentů."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kameraet bruges til at scanne dokumenter. Alle billeder bliver på din enhed."
+            "value" : "Kameraet bruges til at scanne dokumenter."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit der Kamera werden Dokumente gescannt. Alle Bilder bleiben auf dem Gerät."
+            "value" : "Mit der Kamera werden Dokumente gescannt."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The camera is used to scan documents. All images stay on your device."
+            "value" : "The camera is used to scan documents."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La cámara se usa para escanear documentos. Todas las imágenes permanecen en tu dispositivo."
+            "value" : "La cámara se usa para escanear documentos."
           }
         },
         "et" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kaamerat kasutatakse dokumentide skannimiseks. Kõik pildid jäävad sinu seadmesse."
+            "value" : "Kaamerat kasutatakse dokumentide skannimiseks."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kameralla skannataan dokumentteja. Kaikki kuvat pysyvät laitteellasi."
+            "value" : "Kameralla skannataan dokumentteja."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’appareil photo sert à numériser des documents. Toutes les images restent sur votre appareil."
+            "value" : "L’appareil photo sert à numériser des documents."
           }
         },
         "ga" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Úsáidtear an ceamara chun cáipéisí a scanadh. Fanann gach íomhá ar do ghléas."
+            "value" : "Úsáidtear an ceamara chun cáipéisí a scanadh."
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kamera se koristi za skeniranje dokumenata. Sve slike ostaju na vašem uređaju."
+            "value" : "Kamera se koristi za skeniranje dokumenata."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A kamera dokumentumok szkennelésére szolgál. Minden kép az eszközön marad."
+            "value" : "A kamera dokumentumok szkennelésére szolgál."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La fotocamera viene usata per scansionare documenti. Tutte le immagini restano sul tuo dispositivo."
+            "value" : "La fotocamera viene usata per scansionare documenti."
           }
         },
         "lt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kamera naudojama dokumentams nuskaityti. Visi vaizdai lieka jūsų įrenginyje."
+            "value" : "Kamera naudojama dokumentams nuskaityti."
           }
         },
         "lv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kamera tiek izmantota dokumentu skenēšanai. Visi attēli paliek jūsu ierīcē."
+            "value" : "Kamera tiek izmantota dokumentu skenēšanai."
           }
         },
         "mt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il-kamera tintuża biex tiskennja dokumenti. L-immaġnijiet kollha jibqgħu fuq it-tagħmir tiegħek."
+            "value" : "Il-kamera tintuża biex tiskennja dokumenti."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De camera wordt gebruikt om documenten te scannen. Alle afbeeldingen blijven op je apparaat."
+            "value" : "De camera wordt gebruikt om documenten te scannen."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aparat służy do skanowania dokumentów. Wszystkie obrazy pozostają na urządzeniu."
+            "value" : "Aparat służy do skanowania dokumentów."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A câmara é usada para digitalizar documentos. Todas as imagens ficam no seu dispositivo."
+            "value" : "A câmara é usada para digitalizar documentos."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Camera este utilizată pentru a scana documente. Toate imaginile rămân pe dispozitivul dvs."
+            "value" : "Camera este utilizată pentru a scana documente."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kamera slúži na skenovanie dokumentov. Všetky obrázky zostávajú vo vašom zariadení."
+            "value" : "Kamera slúži na skenovanie dokumentov."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kamera se uporablja za skeniranje dokumentov. Vse slike ostanejo v vaši napravi."
+            "value" : "Kamera se uporablja za skeniranje dokumentov."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kameran används för att skanna dokument. Alla bilder stannar på din enhet."
+            "value" : "Kameran används för att skanna dokument."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kamera, belgeleri taramak için kullanılır. Tüm görüntüler aygıtınızda kalır."
+            "value" : "Kamera, belgeleri taramak için kullanılır."
           }
         }
       }
