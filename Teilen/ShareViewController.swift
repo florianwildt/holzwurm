@@ -65,7 +65,7 @@ final class ShareViewController: UIViewController {
                 _ = provider.loadObject(ofClass: UIImage.self) { image, failure in
                     continuation.resume(with: Result {
                         guard let data = (image as? UIImage)?.jpegData(compressionQuality: 0.92) else { throw failure ?? error }
-                        try data.write(to: Inbox.file(number, name: name ?? "Bild", extension: "jpg", in: batch), options: .atomic)
+                        try data.write(to: Inbox.file(number, name: name ?? String(localized: "Bild"), extension: "jpg", in: batch), options: .atomic)
                     })
                 }
             }

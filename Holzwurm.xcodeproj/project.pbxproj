@@ -2,7 +2,7 @@
 {
 	archiveVersion = 1; classes = {}; objectVersion = 77;
 	objects = {
-		B10000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720;}; buildConfigurationList = B10000000000000000000002; developmentRegion = de; hasScannedForEncodings = 0; knownRegions = (de, Base); mainGroup = B10000000000000000000003; productRefGroup = B10000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (B10000000000000000000005, B10000000000000000000020);};
+		B10000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720;}; buildConfigurationList = B10000000000000000000002; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (de, en, Base); mainGroup = B10000000000000000000003; productRefGroup = B10000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (B10000000000000000000005, B10000000000000000000020);};
 		B10000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000006, B10000000000000000000013); defaultConfigurationName = Release;};
 		B10000000000000000000003 = {isa = PBXGroup; children = (B10000000000000000000007, B10000000000000000000021, B10000000000000000000022, B10000000000000000000015, B10000000000000000000004); sourceTree = "<group>";};
 		B10000000000000000000004 = {isa = PBXGroup; children = (B10000000000000000000008, B10000000000000000000023); name = Products; sourceTree = "<group>";};
