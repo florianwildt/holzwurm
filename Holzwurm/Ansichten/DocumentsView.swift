@@ -57,7 +57,7 @@ struct DocumentsView: View {
             .scrollDismissesKeyboard(.immediately)
             .safeAreaBar(edge: .top) { SearchField(query: $query, isFocused: $searchIsFocused).padding(.horizontal).padding(.bottom, 8) }
             // Schwebt über der Liste, weil die Systemleiste keine größeren Knöpfe zulässt.
-            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { if !searchIsFocused { scanButton } }
+            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { if !searchIsFocused { ScanButton { editor?.saveOnLeaving(); dismiss() } } }
             .task {
                 // Das Suchfeld nimmt den Fokus erst nach dem Einblenden an.
                 guard searches else { return }
@@ -99,15 +99,6 @@ struct DocumentsView: View {
         .problemAlert(Binding { !showsSettings ? library.problem : nil } set: { library.problem = $0 })
     }
 
-    private var scanButton: some View {
-        Button { editor?.saveOnLeaving(); dismiss() } label: {
-            Image(systemName: "camera.fill").font(.system(size: 26, weight: .medium)).foregroundStyle(.white).frame(width: 68, height: 68)
-                .background(LinearGradient(colors: GradientButtonStyle.colors, startPoint: .leading, endPoint: .trailing), in: .circle)
-                .shadow(color: .black.opacity(0.18), radius: 8, y: 3).contentShape(.circle)
-        }
-        .buttonStyle(.plain).accessibilityLabel("Scannen").padding(.horizontal, 22).padding(.vertical, 8)
-    }
-
     private func toggleSelecting() {
         withAnimation {
             if selects { editMode = .inactive; selection = opened.map { [$0] } ?? [] } else { opened = selection.first; selection = []; editMode = .active }
@@ -133,6 +124,24 @@ struct DocumentsView: View {
         if let editor, let id = editor.entry?.id, id == openID, library.entries.contains(where: { $0.id == id }) {
             EditView(session: editor, camera: camera) { closeEditor(id) }.id(ObjectIdentifier(editor))
         } else { EmptyEditor() }
+    }
+}
+
+/// Großer Kamera-Knopf unten rechts; zugeklappt steht er auf dem iPhone Duo in der Ecke unter der senkrechten Systemleiste.
+private struct ScanButton: View {
+    let action: () -> Void
+    @Environment(\.toolbarVerticalEdge) private var toolbarEdge
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "camera.fill").font(.system(size: 26, weight: .medium)).foregroundStyle(.white).frame(width: 68, height: 68)
+                .background(LinearGradient(colors: GradientButtonStyle.colors, startPoint: .leading, endPoint: .trailing), in: .circle)
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3).contentShape(.circle)
+        }
+        .buttonStyle(.plain).accessibilityLabel("Scannen").padding(.horizontal, 22).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .ignoresSafeArea(.container, edges: toolbarEdge != nil && sizeClass == .compact ? .trailing : [])
     }
 }
 
