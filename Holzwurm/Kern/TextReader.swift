@@ -7,6 +7,8 @@ struct TextLine: Codable, Equatable, Sendable {
     var text: String
     var box: CGRect
     var confidence: Float
+    /// Lage der durch Leerraum getrennten Wörter, wenn Vision sie kennt.
+    var wordBoxes: [CGRect]?
 }
 
 /// Texterkennung mit Apple Vision, gedruckt und handschriftlich.
@@ -29,11 +31,13 @@ enum TextReader {
             for observation in found {
                 guard let candidate = observation.topCandidates(1).first else { continue }
                 let local = observation.boundingBox.cgRect
-                let box = CGRect(x: part.minX + local.minX * part.width, y: part.minY + (1 - local.maxY) * part.height, width: local.width * part.width, height: local.height * part.height)
+                func placed(_ local: CGRect) -> CGRect { CGRect(x: part.minX + local.minX * part.width, y: part.minY + (1 - local.maxY) * part.height, width: local.width * part.width, height: local.height * part.height) }
+                let box = placed(local)
                 // In der Überlappung zählt jede Zeile einmal, und zwar aus dem Abschnitt, in dem sie weiter innen liegt.
                 guard part.owns(box) else { continue }
                 let text = isGarbled(candidate.string) ? await readAgain(candidate.string, at: local, in: piece, request) ?? candidate.string : candidate.string
-                lines.append(TextLine(text: text, box: box, confidence: candidate.confidence))
+                let words = text.split(whereSeparator: \.isWhitespace), boxes = text == candidate.string ? words.compactMap { candidate.boundingBox(for: $0.startIndex..<$0.endIndex)?.boundingBox.cgRect } : []
+                lines.append(TextLine(text: text, box: box, confidence: candidate.confidence, wordBoxes: boxes.count == words.count ? boxes.map(placed) : nil))
                 guard candidate.confidence >= 0.4 else { continue }
                 // Die Ecken folgen der Leserichtung und verraten so, wie herum die Zeile steht.
                 let angle = atan2((observation.topRight.y - observation.topLeft.y) * CGFloat(piece.height), (observation.topRight.x - observation.topLeft.x) * CGFloat(piece.width))

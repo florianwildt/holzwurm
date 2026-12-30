@@ -94,7 +94,9 @@ struct DocumentsView: View {
             editor = library.entries.first { $0.id == openID }.map { entry in
                 ScanSession(settings: settings, library: library, editing: entry, page: results.first { $0.id == entry.id }?.hit?.page ?? 1)
             }
+            editor?.search(words)
         }
+        .onChange(of: words) { editor?.search(words) }
         .sheet(isPresented: $showsSettings) { SettingsView() }
         .problemAlert(Binding { !showsSettings ? library.problem : nil } set: { library.problem = $0 })
     }

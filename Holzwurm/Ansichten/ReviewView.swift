@@ -75,7 +75,10 @@ struct ReviewView: View {
             }
             .overlay { if session.pages.isEmpty { ProgressView() } }
             VStack(spacing: 14) {
-                pageCount
+                HStack(spacing: 10) {
+                    if !session.matches.isEmpty { matchCounter }
+                    if session.matches.isEmpty || session.pages.count > 1 { pageCount }
+                }
                 if !usesToolbar { tools }
                 if showsHandle {
                     Button { open() } label: { Handle().frame(maxWidth: .infinity, minHeight: 24).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Angaben einblenden")
@@ -89,7 +92,9 @@ struct ReviewView: View {
 
     /// Ab zwei Seiten öffnet die Seitenzahl die Übersicht zum Auswählen.
     @ViewBuilder private var pageCount: some View {
-        let count = Text("Seite \(session.currentIndex + 1) von \(session.pages.count)").font(.footnote.weight(.medium)).foregroundStyle(.secondary).monospacedDigit()
+        let number = session.currentIndex + 1, total = session.pages.count
+        // Neben dem Trefferzähler bleibt nur Platz für die Zahlen.
+        let count = (session.matches.isEmpty ? Text("Seite \(number) von \(total)") : Text(verbatim: "\(number)/\(total)")).accessibilityLabel("Seite \(number) von \(total)").font(.footnote.weight(.medium)).foregroundStyle(.secondary).monospacedDigit()
         if session.pages.count > 1 {
             Button { selects = true } label: {
                 HStack(spacing: 8) {
@@ -106,6 +111,23 @@ struct ReviewView: View {
         }
     }
 
+    /// Zählt die Fundstellen der Suche und springt zwischen ihnen.
+    private var matchCounter: some View {
+        HStack(spacing: 0) {
+            matchButton("Vorheriger Treffer", "chevron.up", forward: false)
+            Text("\(session.matchNumber ?? 1) von \(session.matches.count) Treffern").font(.footnote.weight(.medium)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            matchButton("Nächster Treffer", "chevron.down", forward: true)
+        }
+        .frame(minHeight: 34).glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    private func matchButton(_ title: LocalizedStringKey, _ symbol: String, forward: Bool) -> some View {
+        Button { withAnimation { session.showMatch(forward: forward) } } label: {
+            Image(systemName: symbol).font(.subheadline.weight(.medium)).foregroundStyle(.tint).frame(width: 44, height: 34).contentShape(Rectangle().inset(by: -5))
+        }
+        .buttonStyle(.plain).disabled(session.matches.count < 2).accessibilityLabel(title)
+    }
+
     private func minimize() { withAnimation(.snappy) { isMinimized = true; drag = 0 } }
     private func open() { withAnimation(.snappy) { isMinimized = false } }
     private func save() { Task { if await session.save() { saves += 1; didSave() } } }
@@ -118,7 +140,7 @@ struct ReviewView: View {
                     ForEach(session.pages) { page in
                         Group {
                             if let image = page.preview {
-                                ZoomablePage(image: image, isCurrent: page.id == session.currentID)
+                                ZoomablePage(image: image, isCurrent: page.id == session.currentID, matches: page.matches, currentMatch: session.currentMatch?.page == page.id ? session.currentMatch?.index : nil)
                             } else {
                                 PageImage(image: nil).overlay { ProgressView().tint(.gray) }
                                     .shadow(color: .black.opacity(0.16), radius: 5, y: 2)

@@ -22,6 +22,10 @@ import UIKit
     var isUnreadable = false
     @ObservationIgnored var finished: FinishedPage?
     var finishedKey: Key?
+    /// Fundstellen der Suche in der fertigen Fassung.
+    fileprivate(set) var foundMatches: [TextMatches.Match] = []
+    /// Nach einer Änderung gelten die Fundstellen erst wieder, wenn die Seite neu gelesen ist.
+    var matches: [TextMatches.Match] { finishedKey?.recipe == recipe ? foundMatches : [] }
 
     struct Key: Equatable { var recipe: PageRecipe; var compression: Compression }
 
@@ -41,6 +45,9 @@ import UIKit
     /// Seiten aus einem früheren Start, über die der Nutzer noch nicht entschieden hat.
     private(set) var restored: Set<UUID> = []
     var currentID: UUID?
+    /// Wörter, nach denen in der Bibliothek gesucht wurde; ihre Fundstellen sind auf den Seiten markiert.
+    private(set) var searchWords: [String] = []
+    private(set) var currentMatch: MatchID?
     private(set) var details = DocumentDetails()
     private(set) var detailsAreReady = false
     private(set) var isSaving = false
@@ -68,6 +75,7 @@ import UIKit
     let settings: AppSettings
     let library: Library
 
+    struct MatchID: Equatable { var page: UUID; var index: Int }
     private struct PageState: Equatable { var id: UUID; var recipe: PageRecipe }
     private struct Record: Codable { var id: UUID; var recipe: PageRecipe; var cornersAreManual, turnsAreManual: Bool; var detected: Quad? }
 
@@ -179,6 +187,40 @@ import UIKit
 
     private func changed() { detailsAreReady = false; persist(); work() }
 
+    // MARK: Fundstellen
+
+    var matches: [MatchID] { pages.flatMap { page in page.matches.indices.map { MatchID(page: page.id, index: $0) } } }
+    var matchNumber: Int? { matches.firstIndex { $0 == currentMatch }.map { $0 + 1 } }
+
+    func search(_ words: [String]) {
+        guard words != searchWords else { return }
+        searchWords = words
+        currentMatch = nil
+        for page in pages { findMatches(on: page) }
+    }
+
+    /// Springt zur nächsten oder vorigen Fundstelle, ausgehend von der gezeigten Seite.
+    func showMatch(forward: Bool) {
+        let all = matches, order = pages.map(\.id)
+        guard !all.isEmpty else { return }
+        let match: MatchID
+        if let current = currentMatch, current.page == currentID, let position = all.firstIndex(of: current) {
+            match = all[(position + (forward ? 1 : all.count - 1)) % all.count]
+        } else {
+            let shown = currentIndex
+            func position(_ match: MatchID) -> Int { order.firstIndex(of: match.page) ?? 0 }
+            match = forward ? all.first { position($0) >= shown } ?? all[0] : all.last { position($0) <= shown } ?? all[all.count - 1]
+        }
+        currentMatch = match
+        currentID = match.page
+    }
+
+    private func findMatches(on page: ScanPage) {
+        page.foundMatches = TextMatches.find(searchWords, in: page.finished?.lines ?? [])
+        // Die Suche öffnet die Seite mit dem ersten Treffer; dort beginnt auch die Zählung.
+        if matchNumber == nil { currentMatch = matches.first { $0.page == currentID } ?? matches.first }
+    }
+
     // MARK: Hintergrundarbeit
 
     func work() {
@@ -187,7 +229,9 @@ import UIKit
             while !Task.isCancelled {
                 let compression = settings.compression
                 // Zuerst bekommt jede Seite schnell ein Bild, danach folgt die gründliche Fassung.
-                guard let page = pages.first(where: { $0.preview == nil && !$0.isUnreadable }) ?? pages.first(where: { $0.needsWork(compression) }) else { break }
+                // Nach einer Suche geht die gezeigte Seite vor, damit ihre Treffer gleich markiert sind.
+                let shown = searchWords.isEmpty ? nil : pages.first { $0.id == currentID && $0.needsWork(compression) }
+                guard let page = shown ?? pages.first(where: { $0.preview == nil && !$0.isUnreadable }) ?? pages.first(where: { $0.needsWork(compression) }) else { break }
                 if page.preview == nil { await prepare(page) } else { await optimize(page, compression) }
             }
             guard !Task.isCancelled else { return }
@@ -218,6 +262,7 @@ import UIKit
         page.preview = result.preview
         page.finished = result.finished
         page.finishedKey = ScanPage.Key(recipe: result.recipe, compression: compression)
+        if !searchWords.isEmpty { findMatches(on: page) }
         persist()
     }
 
