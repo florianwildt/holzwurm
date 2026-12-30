@@ -277,22 +277,28 @@ private struct SaveCard: View {
         .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityValue(marks ? Text("Unsicher") : Text(verbatim: ""))
     }
 
+    /// Das Ziel ist ein Knopf mit Pfeil; die Dateigröße daneben ist nur eine Angabe.
     private var target: some View {
-        Menu {
-            Picker("Ordner", selection: Binding { session.favoriteID } set: { session.setFavorite($0) }) {
-                Label(defaultTarget, systemImage: settings.usesCloud ? "icloud" : "iphone").tag(UUID?.none)
-                ForEach(library.favorites) { Label($0.name, systemImage: "folder").tag(Optional($0.id)) }
-            }.pickerStyle(.inline)
-            Button("Favorit hinzufügen", systemImage: "plus") { picksFolder = true }
-        } label: {
-            HStack {
+        HStack(spacing: 12) {
+            Menu {
+                Picker("Ordner", selection: Binding { session.favoriteID } set: { session.setFavorite($0) }) {
+                    Label(defaultTarget, systemImage: settings.usesCloud ? "icloud" : "iphone").tag(UUID?.none)
+                    ForEach(library.favorites) { Label($0.name, systemImage: "folder").tag(Optional($0.id)) }
+                }.pickerStyle(.inline)
+                Button("Favorit hinzufügen", systemImage: "plus") { picksFolder = true }
+            } label: {
                 let favorite = library.favorite(session.favoriteID)
-                Label(favorite?.name ?? defaultTarget, systemImage: favorite != nil ? "folder.fill" : settings.usesCloud ? "icloud.fill" : "iphone").font(.body.weight(.medium)).lineLimit(1)
-                Spacer()
-                if let bytes = session.byteCount { Text(verbatim: "PDF · \(bytes.fileSize)").foregroundStyle(.secondary).monospacedDigit().lineLimit(1) } else { ProgressView() }
-                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(.secondary)
-            }.frame(minHeight: 28).contentShape(.rect)
-        }.buttonStyle(.plain)
+                HStack(spacing: 8) {
+                    Label(favorite?.name ?? defaultTarget, systemImage: favorite != nil ? "folder.fill" : settings.usesCloud ? "icloud.fill" : "iphone").lineLimit(1).foregroundStyle(Color.primary)
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
+                }.font(.body.weight(.medium))
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+            Spacer(minLength: 0)
+            Group {
+                if let bytes = session.byteCount { Text(verbatim: "PDF · \(bytes.fileSize)").foregroundStyle(.secondary).monospacedDigit() } else { ProgressView() }
+            }.fixedSize()
+        }.frame(minHeight: 28)
     }
 
     private var defaultTarget: String { settings.usesCloud ? "iCloud Drive" : String(localized: "Auf meinem iPhone") }
