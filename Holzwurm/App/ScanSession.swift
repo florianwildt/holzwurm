@@ -369,7 +369,8 @@ import UIKit
             problem = String(localized: "Das PDF konnte nicht erstellt werden."); return false
         }
         do {
-            library.learn(issuer: details.issuerIsSure ? details.issuer : nil, from: finished[0].lines, favoriteID: favoriteID, favoriteWasChosen: customFavorite && entry == nil)
+            // Beim Bearbeiten zählt nur, was der Nutzer selbst eingetragen hat, sonst würde ein falsch erkannter Name gelernt.
+            library.learn(issuer: details.issuerIsSure && (entry == nil || customIssuer) ? details.issuer : nil, from: finished[0].lines, favoriteID: favoriteID, favoriteWasChosen: customFavorite && entry == nil)
             let saved = try await library.store(pdf, name: name, details: details, pages: finished.map { $0.lines.map(\.text).joined(separator: "\n") }, favoriteID: favoriteID, replacing: entry)
             if entry != nil {
                 await library.updateOriginals(of: saved, scan: pdf, pages: done.map { ($0.storedNumber, $0.recipe) })

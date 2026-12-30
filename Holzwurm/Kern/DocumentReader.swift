@@ -88,6 +88,7 @@ enum DocumentReader {
     private static func checked(_ answer: String, against details: DocumentDetails, _ lines: [TextLine]) -> (String?, Bool) {
         let key = simplified(answer), current = simplified(details.issuer ?? "")
         guard key != current else { return (details.issuer, true) }
+        if isAccountBank(answer, in: lines) { return (details.issuer, false) }
         // „Ignitisi“ statt „ignitis“: derselbe Name, nur anders gelesen.
         if current.count >= 3, abs(key.count - current.count) <= 2, key.contains(current) || current.contains(key) { return (details.issuer, false) }
         if let company = details.companies.first(where: { simplified($0) == key }) { return (company, false) }
@@ -217,9 +218,36 @@ enum DocumentReader {
         [line.text, label(of: line, in: lines) ?? ""].contains { ForeignWords.contains(ForeignWords.folded($0), ForeignWords.supplier) }
     }
 
+    private static let bank = #"bank\b|\bbank|sparkasse|\bvoba\b|\braiba\b|raiffeisen|bausparkasse"#
+
+    /// Nennt der Text nur die Bank zur Kontoverbindung? Ihr Name steht dann neben oder dicht über IBAN oder BIC und nirgends sonst.
+    private static func isAccountBank(_ name: String, in lines: [TextLine]) -> Bool {
+        guard name.range(of: bank, options: [.regularExpression, .caseInsensitive]) != nil else { return false }
+        let places = lines.filter { $0.text.range(of: name, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        return !places.isEmpty && places.allSatisfy { place in
+            lines.contains { line in
+                line.text.range(of: #"\b(?:IBAN|BIC|SWIFT|BLZ)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+                    && abs(line.box.midY - place.box.midY) < max(place.box.height, line.box.height) * 4 && line.box.minX < place.box.maxX && line.box.maxX > place.box.minX
+            }
+        }
+    }
+
+    /// Name aus der Internetadresse: „optik-ager.de“ wird „Optik Ager“. Sie muss mehrfach vorkommen, etwa auch in der E-Mail-Adresse.
+    private static func domainName(_ lines: [TextLine]) -> String? {
+        let hosts = fingerprints(lines).filter { $0.contains(".") }
+        guard let host = hosts.first(where: { host in hosts.filter { $0 == host }.count > 1 }), let label = host.split(separator: ".").first else { return nil }
+        let words = label.split(separator: "-")
+        return words.count > 1 && words.allSatisfy { $0.contains(where: \.isLetter) } ? words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ") : nil
+    }
+
+    /// Trennt Absenderzeilen an Punkten in der Zeilenmitte und Strichen; „·“ wird oft als freistehender Punkt gelesen.
+    private static func senderParts(_ text: String) -> [String] {
+        text.replacing(#/\s\.\s/#, with: "·").components(separatedBy: CharacterSet(charactersIn: "·•|"))
+    }
+
     /// Name aus einer Absenderzeile ohne Rechtsform: „Studio Muster • Musterstraße 1 • 10115 Berlin“.
     private static func sender(in line: TextLine) -> String? {
-        let parts = line.text.components(separatedBy: CharacterSet(charactersIn: "·•|")).map { $0.trimmingCharacters(in: .whitespaces) }
+        let parts = senderParts(line.text).map { $0.trimmingCharacters(in: .whitespaces) }
         guard parts.count >= 3, line.box.midY < 0.35, let first = parts.first, first.filter(\.isLetter).count >= 3, !first.contains(where: \.isNumber),
               parts.dropFirst().contains(where: { $0.range(of: ForeignWords.postalCode, options: .regularExpression) != nil }) else { return nil }
         return first
@@ -270,14 +298,14 @@ enum DocumentReader {
         var scores: [String: Double] = [:], unaddressed: Set<String> = [], names: [String: (text: String, height: CGFloat)] = [:]
         for (index, line) in lines.enumerated() {
             // Absenderzeilen über der Anschrift trennen Name und Straße mit Punkten oder Strichen.
-            for part in line.text.components(separatedBy: CharacterSet(charactersIn: "·•|")) {
+            for part in senderParts(line.text) {
                 // Vor dem Namen kann eine Beschriftung stehen: „Furnizor: Muster S.R.L.“
                 let value = part.range(of: #":\s+(?=.*\p{L})"#, options: .regularExpression).map { String(part[$0.upperBound...]) } ?? part
                 let text = value.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: lead, with: "", options: [.regularExpression, .caseInsensitive])
                 let german = legalForm.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)).flatMap { Range($0.range(at: 1), in: text) }.map { String(text[$0]) }
                 guard let found = (isForeignText ? ForeignWords.companyName(in: text) : nil) ?? german ?? sender(in: line).flatMap({ cleaned($0) == cleaned(text) ? $0 : nil }) else { continue }
                 let name = cleaned(found), key = simplified(name)
-                guard key.count >= 2 else { continue }
+                guard key.count >= 2, domains.contains(where: { $0.contains(key) }) || !isAccountBank(found, in: lines) else { continue }
                 var score = 1.5
                 if line.box.midY < 0.2 { score += 1.5 }
                 if line.box.midY > 0.85 { score += 1.2 }
@@ -320,9 +348,13 @@ enum DocumentReader {
         }
         // Steht der Name auch in der Internetadresse, geht er einem größeren Werbespruch vor.
         if let line = head.first(where: { line in domains.contains { $0.count > 3 && $0 == simplified(cleaned(line.text)) } }) { return (cleaned(line.text), true, []) }
-        guard let title = head.max(by: { $0.box.height < $1.box.height }), title.box.height > 0 else { return (company?.name, false, company?.others ?? []) }
-        let name = cleaned(title.text), key = simplified(name)
-        return (name, domains.contains { $0.count > 3 && ($0.contains(key) || key.contains($0)) }, [])
+        // „Optik Muster, Musterstraße 1, 12345 Ort“: Mit Kommas zählt die Absenderzeile nur, wenn die Internetadresse den Namen bestätigt.
+        if let name = lines.lazy.filter({ $0.box.midY < 0.35 && $0.text.contains(",") }).compactMap({ $0.text.split(separator: ",").first.map { cleaned(String($0)) } }).first(where: { name in domains.contains { $0.count > 3 && $0 == simplified(name) } }) { return (name, true, []) }
+        let title = head.max { $0.box.height < $1.box.height }.flatMap { $0.box.height > 0 ? cleaned($0.text) : nil }
+        if let title, case let key = simplified(title), domains.contains(where: { $0.count > 3 && ($0.contains(key) || key.contains($0)) }) { return (title, true, []) }
+        // Ein Logo wird oft verlesen; die Internetadresse ist dann verlässlicher.
+        if company == nil, let name = domainName(lines) { return (name, false, []) }
+        return title.map { ($0, false, []) } ?? (company?.name, false, company?.others ?? [])
     }
 
     /// Eindeutige Merkmale des Ausstellers im Beleg.
