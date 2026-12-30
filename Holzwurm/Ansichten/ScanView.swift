@@ -8,58 +8,55 @@ struct ScanView: View {
     let isActive: Bool
     var openDocuments: (() -> Void)?
     var openSettings: (() -> Void)?
-    /// Fehlt neben der aufgeklappten Prüfung.
-    var done: (() -> Void)?
+    let done: () -> Void
     @Environment(AppSettings.self) private var settings
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.toolbarVerticalEdge) private var toolbarEdge
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var picksPhotos = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var isImporting = false
+    @State private var isWide = false
 
-    /// Steht die Systemleiste senkrecht am Rand, liegen Zurück, Fotoimport und Einstellungen dort. Neben der Prüfung gehört die Leiste der Prüfung.
-    private var usesToolbar: Bool { toolbarEdge != nil && done != nil }
+    /// Steht die Systemleiste senkrecht am Rand, liegen Zurück, Fotoimport und Einstellungen dort.
+    private var usesToolbar: Bool { toolbarEdge != nil }
     private var runs: Bool { isActive && !picksPhotos && !isImporting && scenePhase != .background }
 
     var body: some View {
-        @Bindable var settings = settings
         ZStack {
             Color.black.ignoresSafeArea()
             if camera.state == .denied || camera.state == .unavailable { unavailable } else { preview.ignoresSafeArea() }
-            VStack(spacing: 14) {
-                HStack {
-                    Menu {
-                        Picker("Blitz", selection: $settings.flash) { ForEach(FlashSetting.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) } }.pickerStyle(.inline)
-                    } label: { GlassIcon(symbol: settings.flash.symbol) }.buttonStyle(.plain).accessibilityLabel("Blitz").accessibilityValue(Text(settings.flash.title))
+            if sizeClass == .regular, isWide {
+                // Aufgeklappt teilt das System die Bedienung am Falz: links einstellen, rechts auslösen.
+                ArrangementView {
+                    HStack(spacing: 10) { flash; modes }.frame(height: 72).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.horizontal, 22).padding(.vertical, 8)
+                } secondary: {
+                    VStack {
+                        HStack { Spacer(); tools }
+                        Spacer()
+                        trigger
+                    }.padding(.horizontal, 22).padding(.vertical, 8)
+                }
+                .arrangementViewStyle(.split.axes(.horizontal))
+                // Halbiert wird der ganze Bildschirm samt Systemleiste, sonst läge der Seitenstapel über dem Falz.
+                .ignoresSafeArea(.container, edges: .trailing)
+            } else {
+                VStack(spacing: 14) {
+                    HStack { flash; Spacer(); tools }
                     Spacer()
-                    if !usesToolbar {
-                        GlassButton(title: "Fotos importieren", symbol: "photo.on.rectangle") { picksPhotos = true }
-                            .opacity(isImporting ? 0 : 1).overlay { if isImporting { ProgressView() } }.disabled(isImporting)
-                        if let openSettings { GlassButton(title: "Einstellungen", symbol: "slider.horizontal.3", action: openSettings) }
-                    }
+                    modes
+                    trigger
                 }
-                Spacer()
-                HStack(spacing: 10) {
-                    Picker("Auslösung", selection: $settings.capturesAutomatically) { Text("Automatisch").tag(true); Text("Manuell").tag(false) }
-                        .pickerStyle(.segmented).frame(maxWidth: 210).padding(4).glassEffect()
-                    Button { settings.color = settings.color == .color ? .blackWhite : .color } label: {
-                        Label(settings.color.title, systemImage: settings.color == .color ? "circle.lefthalf.filled" : "circle.righthalf.filled").font(.subheadline.weight(.medium))
-                            .lineLimit(1).padding(.horizontal, 14).frame(height: 40).contentShape(.capsule).glassEffect(.regular.interactive())
-                    }.buttonStyle(.plain)
-                }
-                ZStack {
-                    shutter
-                    HStack { left; Spacer(); right }
-                }
+                .padding(.horizontal, 22).padding(.vertical, 8)
             }
-            .padding(.horizontal, 22).padding(.vertical, 8)
         }
         .environment(\.colorScheme, .dark)
         .toolbar { toolbarButtons }
-        .toolbarColorScheme(done == nil ? nil : .dark, for: .navigationBar)
-        .toolbar(done == nil || usesToolbar ? .automatic : .hidden, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar(usesToolbar ? .automatic : .hidden, for: .navigationBar)
         .sensoryFeedback(.impact, trigger: camera.captureCount)
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         .onAppear { camera.onPhoto = { session.add($0) }; apply() }
         .onDisappear { camera.stop() }
         .onChange(of: settings.capturesAutomatically) { apply() }
@@ -67,6 +64,40 @@ struct ScanView: View {
         .photosPicker(isPresented: $picksPhotos, selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
         .onChange(of: picked) { if !picked.isEmpty { importPhotos() } }
         .task(id: runs) { if runs { await camera.start() } else { camera.stop() } }
+    }
+
+    private var flash: some View {
+        @Bindable var settings = settings
+        return Menu {
+            Picker("Blitz", selection: $settings.flash) { ForEach(FlashSetting.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) } }.pickerStyle(.inline)
+        } label: { GlassIcon(symbol: settings.flash.symbol) }.buttonStyle(.plain).accessibilityLabel("Blitz").accessibilityValue(Text(settings.flash.title))
+    }
+
+    @ViewBuilder private var tools: some View {
+        if !usesToolbar {
+            GlassButton(title: "Fotos importieren", symbol: "photo.on.rectangle") { picksPhotos = true }
+                .opacity(isImporting ? 0 : 1).overlay { if isImporting { ProgressView() } }.disabled(isImporting)
+            if let openSettings { GlassButton(title: "Einstellungen", symbol: "slider.horizontal.3", action: openSettings) }
+        }
+    }
+
+    private var modes: some View {
+        @Bindable var settings = settings
+        return HStack(spacing: 10) {
+            Picker("Auslösung", selection: $settings.capturesAutomatically) { Text("Automatisch").tag(true); Text("Manuell").tag(false) }
+                .pickerStyle(.segmented).frame(maxWidth: 210).padding(4).glassEffect()
+            Button { settings.color = settings.color == .color ? .blackWhite : .color } label: {
+                Label(settings.color.title, systemImage: settings.color == .color ? "circle.lefthalf.filled" : "circle.righthalf.filled").font(.subheadline.weight(.medium))
+                    .lineLimit(1).padding(.horizontal, 14).frame(height: 40).contentShape(.capsule).glassEffect(.regular.interactive())
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private var trigger: some View {
+        ZStack {
+            shutter
+            HStack { left; Spacer(); right }
+        }
     }
 
     @ToolbarContentBuilder private var toolbarButtons: some ToolbarContent {
@@ -92,7 +123,7 @@ struct ScanView: View {
             session.add(photos)
             isImporting = false
             if photos.count < items.count { session.problem = String(localized: "Nicht alle Fotos konnten geladen werden.") }
-            if !photos.isEmpty { done?() }
+            if !photos.isEmpty { done() }
         }
     }
 
@@ -132,13 +163,13 @@ struct ScanView: View {
         if session.pages.isEmpty {
             if let openDocuments { GlassButton(title: "Dokumente", symbol: "folder", action: openDocuments) }
         } else {
-            Button { done?() } label: { stack }.buttonStyle(.plain).allowsHitTesting(done != nil)
+            Button(action: done) { stack }.buttonStyle(.plain)
                 .accessibilityLabel(session.pages.count == 1 ? "1 Seite" : "\(session.pages.count) Seiten")
         }
     }
 
     @ViewBuilder private var right: some View {
-        if let done, !session.pages.isEmpty { Button("Fertig", action: done).font(.headline).buttonStyle(.glassProminent).controlSize(.large) }
+        if !session.pages.isEmpty { Button("Fertig", action: done).font(.headline).buttonStyle(.glassProminent).controlSize(.large) }
     }
 
     private var stack: some View {

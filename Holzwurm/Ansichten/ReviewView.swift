@@ -3,9 +3,9 @@ import SwiftUI
 /// Seiten prüfen, Name und Ziel bestätigen, sichern.
 struct ReviewView: View {
     @Bindable var session: ScanSession
-    /// Meldet geöffnete Unteransichten, damit die Kamera daneben ruht.
+    /// Meldet geöffnete Unteransichten, damit darunter keine Meldung erscheint.
     @Binding var isBusy: Bool
-    /// Ohne Kamera daneben: Aufgeklappt trennt der Falz die Seiten von den Angaben.
+    /// Ohne Dokumentenliste daneben: Aufgeklappt trennt der Falz die Seiten von den Angaben.
     var fillsScreen = false
     /// Blendet die Karte mit den Angaben aus; der Anfangswert kommt von außen.
     @State var isMinimized = false

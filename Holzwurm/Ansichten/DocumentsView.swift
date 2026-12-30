@@ -5,8 +5,6 @@ struct DocumentsView: View {
     /// Der neue Scan; steht oben, solange er noch gesichert wird.
     let scan: ScanSession
     @State var selection: Set<UUID>
-    /// Öffnet gleich mit aktivem Suchfeld.
-    var searches = false
     @FocusState private var searchIsFocused: Bool
     /// Meldet ein geöffnetes Dokument in Bearbeitung, damit geteilte Dateien es nicht schließen.
     @Binding var isEditing: Bool
@@ -58,12 +56,6 @@ struct DocumentsView: View {
             .safeAreaBar(edge: .top) { SearchField(query: $query, isFocused: $searchIsFocused).padding(.horizontal).padding(.bottom, 8) }
             // Schwebt über der Liste, weil die Systemleiste keine größeren Knöpfe zulässt.
             .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { if !searchIsFocused { ScanButton { editor?.saveOnLeaving(); dismiss() } } }
-            .task {
-                // Das Suchfeld nimmt den Fokus erst nach dem Einblenden an.
-                guard searches else { return }
-                try? await Task.sleep(for: .milliseconds(600))
-                searchIsFocused = true
-            }
             .toolbar {
                 DocumentTools(selects: selects, canSelect: !results.isEmpty, shared: shared, toggle: toggleSelecting) { showsSettings = true }
             }
@@ -212,7 +204,7 @@ private struct SavingRow: View {
     var body: some View {
         let done = scan.finishedCount, count = scan.pages.count
         HStack(spacing: 14) {
-            PageImage(image: scan.pages.first?.preview).frame(width: 39, height: 55).overlay { RoundedRectangle(cornerRadius: 2).stroke(.black.opacity(0.12)) }
+            PageImage(image: scan.pages.first?.preview).overlay { RoundedRectangle(cornerRadius: 2).stroke(.black.opacity(0.12)) }.frame(width: 39, height: 55)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.85)
                 Text("\(done) von \(count) Seiten gesichert").font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -246,37 +238,6 @@ struct DocumentTools: ToolbarContent {
     }
 }
 
-/// Aufgeklappt neben der Kamera: die neuesten Dokumente.
-struct RecentDocuments: View {
-    let open: (UUID) -> Void
-    let search: () -> Void
-    let openSettings: () -> Void
-    @Environment(Library.self) private var library
-    @State private var selection: Set<UUID> = []
-    @State private var editMode = EditMode.inactive
-
-    private var selects: Bool { editMode.isEditing }
-
-    var body: some View {
-        List(selection: Binding { selection } set: { if selects { selection = $0 } else if let id = $0.first { open(id) } }) {
-            if !library.entries.isEmpty {
-                Section(selects ? "\(selection.count) ausgewählt" : "Dokumente") {
-                    ForEach(library.entries.prefix(30)) { DocumentRow(result: SearchResult(entry: $0), words: []).tag($0.id) }
-                }
-            }
-        }
-        .environment(\.editMode, $editMode)
-        .listStyle(.insetGrouped).safeAreaPadding(.leading).scrollContentBackground(.hidden)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { Button("Suchen", systemImage: "magnifyingglass", action: search) }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-            DocumentTools(selects: selects, canSelect: !library.entries.isEmpty, shared: selects ? library.entries.filter { selection.contains($0.id) }.map(\.url) : [], toggle: {
-                withAnimation { selection = []; editMode = selects ? .inactive : .active }
-            }, openSettings: openSettings)
-        }
-    }
-}
-
 struct DocumentRow: View {
     let result: SearchResult
     let words: [String]
@@ -286,14 +247,15 @@ struct DocumentRow: View {
     var body: some View {
         let entry = result.entry
         HStack(alignment: .top, spacing: 14) {
-            PageImage(image: image ?? Thumbnails.cached(entry)).frame(width: 62, height: 88, alignment: .top)
-                .overlay { RoundedRectangle(cornerRadius: 2).stroke(.black.opacity(0.12)) }
+            // Der Rahmen liegt um die Seite selbst, sonst bliebe unter breiteren Seiten ein leeres Feld.
+            PageImage(image: image ?? Thumbnails.cached(entry)).overlay { RoundedRectangle(cornerRadius: 2).stroke(.black.opacity(0.12)) }
+                .frame(width: 62, height: 88, alignment: .top)
             VStack(alignment: .leading, spacing: 4) {
-                Text(entry.title).font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.85)
+                Text(entry.title).font(.body.weight(.medium)).lineLimit(2)
                 Group {
                     if let page = result.hit?.page { Text("\(entry.date.formatted(date: .numeric, time: .omitted)) · Seite \(page)") }
                     else { Text(verbatim: "\(entry.date.formatted(date: .numeric, time: .omitted)) · \(entry.byteCount.fileSize)") }
-                }.font(.caption).foregroundStyle(.secondary)
+                }.font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 if let snippet = result.hit?.snippet.nonEmpty { Text(highlighted(snippet)).font(.subheadline).lineLimit(2) }
                 if let favorite = library.favorite(entry.favoriteID) {
                     HStack(spacing: 5) { Image(systemName: "folder"); Text(favorite.name) }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -334,52 +296,19 @@ private struct EditView: View {
     let camera: Camera
     let close: () -> Void
     @State private var scans = false
-    /// Schließt den Editor, sobald die Kamera ausgeblendet ist.
-    @State private var isFinished = false
     @State private var isBusy = false
 
     var body: some View {
         // Steht schon vor dem Laden der Seiten, damit beim Hineinschieben weder Inhalt noch Leisten wechseln.
         // Ein gesichertes Dokument zeigt zuerst nur seine Seiten.
-        ReviewView(session: session, isBusy: $isBusy, isMinimized: true, addPage: { scans = true }, didSave: finish)
+        ReviewView(session: session, isBusy: $isBusy, isMinimized: true, addPage: { scans = true }, didSave: close)
         .navigationBarTitleDisplayMode(.inline)
         // Sind alle Seiten gelöscht oder ist die Datei nicht lesbar, gibt es nichts zu bearbeiten.
-        .onChange(of: session.pages.isEmpty) { if session.pages.isEmpty { finish() } }
-        .fullScreenCover(isPresented: $scans, onDismiss: { if isFinished { close() } }) {
-            AddPagesView(session: session, camera: camera, done: { scans = false }, didSave: finish)
+        .onChange(of: session.pages.isEmpty) { if session.pages.isEmpty { close() } }
+        .fullScreenCover(isPresented: $scans) {
+            NavigationStack { ScanView(session: session, camera: camera, isActive: true, done: { scans = false }) }
+                .problemAlert(Binding { session.problem } set: { session.problem = $0 })
         }
         .problemAlert(Binding { scans ? nil : session.problem } set: { session.problem = $0; if session.pages.isEmpty { close() } })
-    }
-
-    private func finish() { if scans { isFinished = true; scans = false } else { close() } }
-}
-
-/// Seiten zu einem gesicherten Dokument aufnehmen. Aufgeklappt steht die Kamera neben der Prüfung, sonst füllt sie den Bildschirm.
-private struct AddPagesView: View {
-    let session: ScanSession
-    let camera: Camera
-    let done: () -> Void
-    let didSave: () -> Void
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var isBusy = false
-    @State private var isWide = false
-
-    var body: some View {
-        Group {
-            if sizeClass == .regular, isWide, !session.pages.isEmpty {
-                NavigationStack {
-                    ArrangementView {
-                        ScanView(session: session, camera: camera, isActive: !isBusy, done: nil)
-                    } secondary: {
-                        ReviewView(session: session, isBusy: $isBusy, addPage: camera.capture, didSave: didSave)
-                    }
-                    .arrangementViewStyle(.split.axes(.horizontal))
-                    .background(Color.page.ignoresSafeArea())
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fertig", systemImage: "chevron.backward", action: done) } }
-                }
-            } else { NavigationStack { ScanView(session: session, camera: camera, isActive: true, done: done) } }
-        }
-        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
-        .problemAlert(Binding { session.problem } set: { session.problem = $0 })
     }
 }

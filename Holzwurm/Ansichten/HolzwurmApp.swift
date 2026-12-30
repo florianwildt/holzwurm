@@ -22,21 +22,18 @@ import SwiftUI
     }
 }
 
-/// Start ist je nach Einstellung die Kamera oder die Dokumentenliste. Aufgeklappt liegt die Prüfung daneben, sonst folgt sie nach „Fertig“.
+/// Start ist je nach Einstellung die Kamera oder die Dokumentenliste. Die Kamera füllt immer den Bildschirm, die Prüfung folgt nach „Fertig“.
 struct RootView: View {
     let session: ScanSession
     let camera: Camera
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsReview = false
     @State private var showsSettings = false
     @State private var showsDocuments: Bool
     @State private var openedDocument: UUID?
-    @State private var searches = false
     @State private var reviewIsBusy = false
-    @State private var isWide = false
     @State private var isEditing = false
     @State private var isReceiving = false
     @State private var hasReceived = false
@@ -52,9 +49,8 @@ struct RootView: View {
 
     var body: some View {
         content
-            .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
             .sheet(isPresented: $showsSettings) { SettingsView() }
-            .fullScreenCover(isPresented: $showsDocuments, onDismiss: { openedDocument = nil; searches = false; isEditing = false }) { DocumentsView(camera: camera, scan: session, selection: Set([openedDocument].compactMap(\.self)), searches: searches, isEditing: $isEditing).id(openedDocument) }
+            .fullScreenCover(isPresented: $showsDocuments, onDismiss: { openedDocument = nil; isEditing = false }) { DocumentsView(camera: camera, scan: session, selection: Set([openedDocument].compactMap(\.self)), isEditing: $isEditing).id(openedDocument) }
             .problemAlert(Binding { isCovered ? nil : session.problem ?? library.problem } set: { _ in session.problem = nil; library.problem = nil })
             .alert("Letzten Scan fortsetzen?", isPresented: Binding { asksToResume } set: { _ in }) {
                 Button("Verwerfen", role: .destructive) { session.discardRestored() }
@@ -99,28 +95,13 @@ struct RootView: View {
         if showsDocuments {
             // Die Dokumente brauchen die Kamera selbst, um Seiten zu ergänzen.
             Color.page.ignoresSafeArea()
-        } else if sizeClass == .regular, isWide {
-            NavigationStack {
-                ArrangementView {
-                    scanner(done: nil)
-                } secondary: {
-                    if session.pages.isEmpty {
-                        RecentDocuments(open: { openedDocument = $0; showsDocuments = true }, search: { searches = true; showsDocuments = true }) { showsSettings = true }
-                    } else {
-                        ReviewView(session: session, isBusy: $reviewIsBusy, addPage: camera.capture, didSave: openLibrary)
-                            .toolbar { libraryButton }
-                    }
-                }
-                .arrangementViewStyle(.split.axes(.horizontal))
-                .background(Color.page.ignoresSafeArea())
-            }
         } else if showsReview, !session.pages.isEmpty {
             NavigationStack {
                 ReviewView(session: session, isBusy: $reviewIsBusy, fillsScreen: true, addPage: { showsReview = false }, didSave: openLibrary)
                     .toolbar { libraryButton }.navigationBarTitleDisplayMode(.inline)
             }
         } else {
-            NavigationStack { scanner { showsReview = true } }
+            NavigationStack { scanner }
         }
     }
 
@@ -132,8 +113,8 @@ struct RootView: View {
     /// Nach dem Sichern geht es in die Dokumentenliste, nicht zurück zur Kamera. Noch nicht Gesichertes wird im Hintergrund gesichert.
     private func openLibrary() { session.saveOnLeaving(); showsReview = false; openedDocument = nil; showsDocuments = true }
 
-    private func scanner(done: (() -> Void)?) -> some View {
-        ScanView(session: session, camera: camera, isActive: !isCovered && session.leaving == nil, openDocuments: openLibrary, openSettings: done == nil ? nil : { showsSettings = true }, done: done)
+    private var scanner: some View {
+        ScanView(session: session, camera: camera, isActive: !isCovered && session.leaving == nil, openDocuments: openLibrary, openSettings: { showsSettings = true }, done: { showsReview = true })
             .disabled(session.leaving != nil)
     }
 }
