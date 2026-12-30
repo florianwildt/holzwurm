@@ -111,19 +111,24 @@ struct ReviewView: View {
 
     private var carousel: some View {
         GeometryReader { proxy in
-            // Die Seite füllt den freien Bereich, ohne beschnitten zu werden; der Rand lässt Platz für den Schatten.
-            let height = max(proxy.size.height - 12, 1), width = max(proxy.size.width - 24, 1)
+            // Jede Seite nimmt die ganze Breite ein, damit sie vergrößert bis an den Rand reicht.
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 18) {
+                LazyHStack(spacing: 0) {
                     ForEach(session.pages) { page in
-                        PageImage(image: page.preview).overlay { if page.preview == nil { ProgressView().tint(.gray) } }
-                            .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
-                            .frame(width: width, height: height)
-                            .accessibilityElement().accessibilityLabel("Seite").accessibilityAddTraits(.isImage)
+                        Group {
+                            if let image = page.preview {
+                                ZoomablePage(image: image, isCurrent: page.id == session.currentID)
+                            } else {
+                                PageImage(image: nil).overlay { ProgressView().tint(.gray) }
+                                    .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                            }
+                        }
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .accessibilityElement().accessibilityLabel("Seite").accessibilityAddTraits(.isImage)
                     }
-                }.scrollTargetLayout().frame(height: proxy.size.height)
+                }.scrollTargetLayout()
             }
-            .contentMargins(.horizontal, (proxy.size.width - width) / 2, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
             .scrollPosition(id: $session.currentID, anchor: .center)
             .clipped()
