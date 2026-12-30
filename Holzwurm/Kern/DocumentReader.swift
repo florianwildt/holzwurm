@@ -63,6 +63,12 @@ struct DocumentDetails: Equatable, Sendable {
     var date: Date?
     var typeIsSure = false
     var issuerIsSure = false
+    /// Namen mit Rechtsform, die nach den Regeln als Aussteller infrage kommen.
+    fileprivate(set) var companies: [String] = []
+
+    init(type: DocumentType? = nil, issuer: String? = nil, date: Date? = nil, typeIsSure: Bool = false, issuerIsSure: Bool = false) {
+        (self.type, self.issuer, self.date, self.typeIsSure, self.issuerIsSure) = (type, issuer, date, typeIsSure, issuerIsSure)
+    }
 }
 
 /// Bestimmt Dokumenttyp, Aussteller und Belegdatum: Regeln auf jedem Gerät, Apples Sprachmodell ergänzt, wo es läuft.
@@ -74,21 +80,28 @@ enum DocumentReader {
         var details = rules(lines, known: known)
         guard !details.typeIsSure || !details.issuerIsSure, !lines.isEmpty, let answer = await askModel(lines) else { return details }
         if !details.typeIsSure, let type = answer.type { details.typeIsSure = details.type == type; details.type = type }
-        if !details.issuerIsSure, let issuer = answer.issuer {
-            // Nur übernehmen, was wirklich auf dem Beleg steht.
-            let text = lines.map(\.text).joined(separator: " ")
-            if text.range(of: issuer, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
-                details.issuerIsSure = details.issuer?.caseInsensitiveCompare(issuer) == .orderedSame
-                details.issuer = issuer
-            }
-        }
+        if !details.issuerIsSure, let issuer = answer.issuer { (details.issuer, details.issuerIsSure) = checked(issuer, against: details, lines) }
         return details
+    }
+
+    /// Das Modell nennt gern den Empfänger oder einen anderen Namen aus dem Text. Seine Antwort zählt deshalb nur, wenn sie zum Beleg passt.
+    private static func checked(_ answer: String, against details: DocumentDetails, _ lines: [TextLine]) -> (String?, Bool) {
+        let key = simplified(answer), current = simplified(details.issuer ?? "")
+        guard key != current else { return (details.issuer, true) }
+        // „Ignitisi“ statt „ignitis“: derselbe Name, nur anders gelesen.
+        if current.count >= 3, abs(key.count - current.count) <= 2, key.contains(current) || current.contains(key) { return (details.issuer, false) }
+        if let company = details.companies.first(where: { simplified($0) == key }) { return (company, false) }
+        guard details.companies.isEmpty, current.count < 3 || !key.contains(current) && !current.contains(key) else { return (details.issuer, false) }
+        let isForeign = ForeignWords.language(of: lines) != nil
+        let places = lines.indices.filter { lines[$0].text.range(of: answer, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        let isAddressee = places.contains { isRecipient(lines[$0], in: lines, isForeign: isForeign) || isAddressed($0, in: lines, isForeign: isForeign) }
+        return places.isEmpty || isAddressee ? (details.issuer, false) : (answer, false)
     }
 
     static func rules(_ lines: [TextLine], known: KnownIssuers = [:], region: Locale.Region? = Locale.current.region) -> DocumentDetails {
         var details = DocumentDetails()
         (details.type, details.typeIsSure) = type(lines)
-        (details.issuer, details.issuerIsSure) = issuer(lines, known: known)
+        (details.issuer, details.issuerIsSure, details.companies) = issuer(lines, known: known)
         details.date = date(lines, region: region)
         return details
     }
@@ -213,11 +226,20 @@ enum DocumentReader {
         return first
     }
 
-    private static func issuer(_ lines: [TextLine], known: KnownIssuers) -> (String?, Bool) {
-        for key in fingerprints(lines) { if let name = known[key] { return (name, true) } }
+    /// Name im Anschriftenfeld: Darunter folgen Straße und Ort.
+    private static func isAddressed(_ index: Int, in lines: [TextLine], isForeign: Bool) -> Bool {
+        let box = lines[index].box
+        guard (0.1...0.4).contains(box.midY), isForeign || box.minX < 0.5 else { return false }
+        return lines[(index + 1)...].prefix(3).map(\.text).contains {
+            $0.range(of: #"(?:^|,)\s*(?:D-)?\d{5}\s+\p{L}"#, options: .regularExpression) != nil || isForeign && $0.range(of: ForeignWords.postalCode, options: .regularExpression) != nil
+        }
+    }
+
+    private static func issuer(_ lines: [TextLine], known: KnownIssuers) -> (String?, Bool, [String]) {
+        for key in fingerprints(lines) { if let name = known[key] { return (name, true, []) } }
         let domains = fingerprints(lines).filter { $0.contains(".") }.map { simplified(String($0.split(separator: ".").first ?? "")) }
         let largest = lines.map(\.box.height).max() ?? 1, isForeignText = ForeignWords.language(of: lines) != nil
-        var scores: [String: Double] = [:], names: [String: (text: String, height: CGFloat)] = [:]
+        var scores: [String: Double] = [:], unaddressed: Set<String> = [], names: [String: (text: String, height: CGFloat)] = [:]
         for (index, line) in lines.enumerated() {
             // Absenderzeilen über der Anschrift trennen Name und Straße mit Punkten oder Strichen.
             for part in line.text.components(separatedBy: CharacterSet(charactersIn: "·•|")) {
@@ -241,35 +263,40 @@ enum DocumentReader {
                 if (0.1...0.4).contains(line.box.midY), line.box.minX < 0.5, isAddress, line.text == part { score -= 2 }
                 if isRecipient(line, in: lines, isForeign: isForeignText) { score -= 4 } else if isSupplier(line, in: lines) { score += 3 }
                 if isForeignText, ForeignWords.contains(ForeignWords.folded(line.text), ForeignWords.software) { score -= 3 }
+                if line.text != part || !isAddressed(index, in: lines, isForeign: isForeignText) || isSupplier(line, in: lines) { unaddressed.insert(key) }
                 scores[key, default: 0] += score
                 // Kleingedrucktes wird öfter verlesen, deshalb gilt die größte Schreibweise.
                 if line.box.height > names[key]?.height ?? 0 { names[key] = (name, line.box.height) }
             }
         }
+        var company: (name: String?, isSure: Bool, others: [String])?, addressee: TextLine?
         if let best = scores.max(by: { $0.value < $1.value }), best.value > 0 {
             let second = scores.filter { $0.key != best.key }.map(\.value).max() ?? 0
-            return (names[best.key]?.text, best.value >= 3.5 && best.value >= second * 1.4)
+            company = (names[best.key]?.text, best.value >= 3.5 && best.value >= second * 1.4, scores.filter { $0.value > 0 && $0.value >= best.value * 0.6 }.compactMap { names[$0.key]?.text })
+            if let company, unaddressed.contains(best.key) { return company }
+            // Steht die Firma nur im Anschriftenfeld, ist sie meist der Empfänger eines Betriebs ohne Rechtsform.
+            addressee = lines.first { $0.text.contains(names[best.key]?.text ?? "") }
         }
         // Einzelunternehmen stehen ohne Rechtsform unter „Dodávateľ“ oder „Leverantör“.
         if let line = lines.first(where: { line in
             let own = ForeignWords.folded(line.text)
             return line.text.filter(\.isLetter).count >= 3 && !line.text.contains(where: \.isNumber) && !ForeignWords.contains(own, ForeignWords.supplier)
                 && !isRecipient(line, in: lines, isForeign: isForeignText) && ForeignWords.contains(ForeignWords.folded(label(of: line, in: lines) ?? ""), ForeignWords.supplier)
-        }) { return (cleaned(line.text), false) }
+        }) { return (cleaned(line.text), false, []) }
         // Ohne Rechtsform: die größte Zeile im Kopf, zur Prüfung vorgelegt.
         let german = DocumentType.allCases.flatMap { $0.germanKeywords.map(\.0) }, english = DocumentType.allCases.flatMap { $0.englishKeywords.map(\.0) }
         let head = lines.filter { line in
             let text = line.text.lowercased()
             // Senkrechte Randtexte sind höher als breit.
-            return line.box.midY < 0.25 && line.box.width > line.box.height && line.text.filter(\.isLetter).count >= 3 && line.text.filter(\.isNumber).count <= 2
+            return line.box.midY < 0.25 && line.box.width > line.box.height && (addressee.map { line.box.maxY < $0.box.minY && line.box.height > $0.box.height * 0.9 } ?? true) && line.text.filter(\.isLetter).count >= 3 && line.text.filter(\.isNumber).count <= 2
                 && !german.contains { text.contains($0) } && !english.contains { wholeWord($0, in: text) != nil } && !isRecipient(line, in: lines, isForeign: isForeignText)
                 && !(isForeignText && ForeignWords.keywords.values.joined().contains { ForeignWords.range(of: $0.0, in: ForeignWords.folded(text)) != nil })
         }
         // Steht der Name auch in der Internetadresse, geht er einem größeren Werbespruch vor.
-        if let line = head.first(where: { line in domains.contains { $0.count > 3 && $0 == simplified(cleaned(line.text)) } }) { return (cleaned(line.text), true) }
-        guard let title = head.max(by: { $0.box.height < $1.box.height }), title.box.height > 0 else { return (nil, false) }
+        if let line = head.first(where: { line in domains.contains { $0.count > 3 && $0 == simplified(cleaned(line.text)) } }) { return (cleaned(line.text), true, []) }
+        guard let title = head.max(by: { $0.box.height < $1.box.height }), title.box.height > 0 else { return (company?.name, false, company?.others ?? []) }
         let name = cleaned(title.text), key = simplified(name)
-        return (name, domains.contains { $0.count > 3 && ($0.contains(key) || key.contains($0)) })
+        return (name, domains.contains { $0.count > 3 && ($0.contains(key) || key.contains($0)) }, [])
     }
 
     /// Eindeutige Merkmale des Ausstellers im Beleg.
