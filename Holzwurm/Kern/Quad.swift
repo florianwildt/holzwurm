@@ -90,6 +90,17 @@ struct Projection {
         inverse = [f - i * h, c * h - b, b * i - c * f, i * g - e, a - c * g, c * e - a * i, e * h - f * g, b * g - a * h, a * f - b * e]
     }
 
+    /// Wahres Verhältnis von Höhe zu Breite des fotografierten Blatts. Nimmt die übliche Brennweite einer Handykamera (26 mm) an.
+    func steepness(width: CGFloat, height: CGFloat) -> CGFloat {
+        let focal = 26 / 43.27 * hypot(width, height)
+        // Richtung der Blattkante im Raum; ihre Länge gilt für beide Kanten im selben Maßstab.
+        func edge(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CGFloat {
+            let dx = (x - z / 2) * width / focal, dy = (y - z / 2) * height / focal
+            return (dx * dx + dy * dy + z * z).squareRoot()
+        }
+        return edge(m[1], m[4], m[7]) / max(edge(m[0], m[3], m[6]), 0.000001)
+    }
+
     func image(_ p: CGPoint) -> CGPoint { Self.apply(m, p) }
     func page(_ p: CGPoint) -> CGPoint { Self.apply(inverse, p) }
     private static func apply(_ m: [CGFloat], _ p: CGPoint) -> CGPoint {

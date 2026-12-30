@@ -23,7 +23,7 @@ enum CornerDetector {
         let base = ImageTools.scaled(image, maxDimension: 1600)
         if let best = await outlines(base).max(by: { $0.score < $1.score }) {
             let quad = await reconsidered(best.quad, in: base)
-            return checksCorners ? await cornerChecked(quad, in: base) : quad
+            return PageOutline.withoutFalseWaves(checksCorners ? await cornerChecked(quad, in: base) : quad)
         }
         return await straightEdges(image, deep: deep)
     }

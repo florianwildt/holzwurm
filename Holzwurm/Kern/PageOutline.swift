@@ -173,6 +173,59 @@ enum PageOutline {
         (quad.bends ?? []).reduce(0) { most, side in (3..<side.count - 3).reduce(most) { max($0, abs(side[$1 + 1] - side[$1 - 1])) } }
     }
 
+    /// Papier wölbt sich in ruhigen Bögen, ein gefalteter Brief wechselt höchstens zweimal die Richtung. Schlängelt sich eine Seite öfter,
+    /// ohne dass die gegenüberliegende das auch tut, folgt sie etwa dem Aufdruck eines hellen Blatts darunter und würde die Schrift
+    /// verbiegen; sie gilt dann als gerade.
+    static func withoutFalseWaves(_ quad: Quad) -> Quad {
+        guard let bends = quad.bends, bends.count == 4 else { return quad }
+        let turns = bends.map(turningPoints)
+        return (0..<4).reduce(quad) { turns[$1] >= 3 && turns[($1 + 2) % 4] < 2 ? straightened($0, side: $1) : $0 }
+    }
+
+    /// Ersetzt eine geschlängelte Seite durch eine Gerade. Die Einbuchtungen liegen auf der Papierkante, die Ausbuchtungen auf dem Blatt
+    /// darunter: Berührt eine Gerade von einer der Ecken aus die Einbuchtungen, rückt die andere Ecke auf sie.
+    private static func straightened(_ quad: Quad, side: Int) -> Quad {
+        guard let bends = quad.bends else { return quad }
+        let values = bends[side], last = values.count - 1
+        var flat = quad
+        flat.bends?[side] = [CGFloat](repeating: 0, count: values.count)
+        /// Wie weit die Ecke gegenüber dem Drehpunkt nach innen rückt und wie viel dabei höchstens abgeschnitten würde.
+        func depth(movesStart: Bool) -> (inset: CGFloat, gap: CGFloat) {
+            func share(_ i: Int) -> CGFloat { let t = CGFloat(i) / CGFloat(last); return movesStart ? 1 - t : t }
+            let inset = values.indices.filter { share($0) > 0.15 }.map { -values[$0] / share($0) }.max() ?? 0
+            return (inset, values.indices.reduce(0) { $0 + values[$1] + inset * share($1) } / CGFloat(values.count))
+        }
+        let start = depth(movesStart: true), end = depth(movesStart: false), movesStart = start.gap <= end.gap, inset = movesStart ? start.inset : end.inset
+        guard inset > 0.004, inset < 0.05 else { return flat }
+
+        let projection = Projection(quad.corners), corner = movesStart ? side : (side + 1) % 4, neighbour = movesStart ? (side + 3) % 4 : (side + 1) % 4
+        var sides = (0..<4).map { index in (0...last).map { i -> CGPoint in
+            let t = CGFloat(i) / CGFloat(last)
+            return switch index { case 0: flat.map(t, 0, projection); case 1: flat.map(1, t, projection); case 2: flat.map(1 - t, 1, projection); default: flat.map(0, 1 - t, projection) }
+        } }
+        // Die Ecke gleitet auf der Nachbarseite nach innen.
+        let t = movesStart ? 1 - inset : inset, position = t * CGFloat(last), k = min(Int(position), last - 1), a = sides[neighbour][k], b = sides[neighbour][k + 1], f = position - CGFloat(k)
+        let moved = CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
+        var result = Quad(corners: quad.corners)
+        result.corners[corner] = moved
+        guard result.isConvex else { return flat }
+        sides[side] = [result.corners[side], result.corners[(side + 1) % 4]]
+        sides[neighbour] = movesStart ? Array(sides[neighbour][...k]) + [moved] : [moved] + Array(sides[neighbour][(k + 1)...])
+        result.bends = self.bends(for: result, sides: sides)
+        return result
+    }
+
+    /// Wie oft eine Seite deutlich die Richtung wechselt. Kleines Zittern unter 0,6 Prozent der Seitenlänge zählt nicht.
+    static func turningPoints(_ side: [CGFloat]) -> Int {
+        guard var low = side.first else { return 0 }
+        var high = low, heading = 0, count = 0
+        for value in side {
+            if heading >= 0, high - value > 0.006 { if heading > 0 { count += 1 }; heading = -1; low = value } else if heading <= 0, value - low > 0.006 { if heading < 0 { count += 1 }; heading = 1; high = value }
+            low = min(low, value); high = max(high, value)
+        }
+        return count
+    }
+
     // MARK: Ecken
 
     /// Eine umgeknickte Ecke schneidet den Umriss gerade ab. Die Seiten werden bis zu ihrem Schnittpunkt verlängert.

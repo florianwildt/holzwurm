@@ -20,7 +20,12 @@ enum PageWarp {
         func length(_ side: Int) -> CGFloat {
             (0..<32).reduce(0) { let a = outline[side * 32 + $1], b = outline[(side * 32 + $1 + 1) % outline.count]; return $0 + hypot((b.x - a.x) * w, (b.y - a.y) * h) }
         }
-        let width = Int(max(length(0), length(2)).rounded()), height = Int(max(length(1), length(3)).rounded())
+        // Schräg fotografiert erscheint eine Richtung verkürzt; sie wird gestreckt, die andere behält ihre Auflösung.
+        func chord(_ side: Int) -> CGFloat { let a = quad.corners[side], b = quad.corners[(side + 1) % 4]; return max(hypot((b.x - a.x) * w, (b.y - a.y) * h), 1) }
+        let across = max(length(0), length(2)), down = max(length(1), length(3))
+        let bow = (length(1) + length(3)) / (chord(1) + chord(3)) * (chord(0) + chord(2)) / (length(0) + length(2))
+        let ratio = min(max(Projection(quad.corners).steepness(width: w, height: h) * bow, down / across / 1.8), down / across * 1.8)
+        let width = Int(max(across, down / ratio).rounded()), height = Int(max(down, across * ratio).rounded())
         guard width > 8, height > 8, width <= 12000, height <= 12000,
               let input = CGContext(data: nil, width: sw, height: sh, bitsPerComponent: 8, bytesPerRow: sw * 4, space: space, bitmapInfo: info),
               let output = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: info) else { return nil }
