@@ -45,8 +45,12 @@ struct ReviewView: View {
             ArrangementView {
                 pages(showsHandle: false).padding(.bottom, 14)
             } secondary: {
-                SaveCard(session: session, isBusy: $isBusy, asksForDeletion: $asksForDeletion, minimize: nil, save: save).padding(.top, 14).frame(maxHeight: .infinity, alignment: .bottom)
-                    .ignoresSafeArea(.container, edges: usesToolbar ? .trailing : [])
+                VStack(spacing: 14) {
+                    if usesToolbar { PageGrid(session: session, addPage: addPage) }
+                    SaveCard(session: session, isBusy: $isBusy, asksForDeletion: $asksForDeletion, minimize: nil, save: save)
+                        .ignoresSafeArea(.container, edges: usesToolbar ? .trailing : [])
+                }
+                .padding(.top, usesToolbar ? 0 : 14).frame(maxHeight: .infinity, alignment: .bottom)
             }
             .arrangementViewStyle(.split.axes([.horizontal, .vertical]))
         } else {
@@ -71,7 +75,8 @@ struct ReviewView: View {
     private func pages(showsHandle: Bool) -> some View {
         VStack(spacing: 14) {
             carousel.overlay(alignment: .topTrailing) {
-                if usesToolbar { GlassButton(title: "Weitere Seite", symbol: "plus.viewfinder", action: addPage).padding(8).disabled(session.pages.isEmpty) }
+                // Im Vollbild steht der Knopf als Kachel in der Seitenübersicht.
+                if usesToolbar, !fillsScreen || sizeClass != .regular { GlassButton(title: "Weitere Seite", symbol: "plus.viewfinder", action: addPage).padding(8).disabled(session.pages.isEmpty) }
             }
             .overlay { if session.pages.isEmpty { ProgressView() } }
             VStack(spacing: 14) {
@@ -133,29 +138,27 @@ struct ReviewView: View {
     private func save() { Task { if await session.save() { saves += 1; didSave() } } }
 
     private var carousel: some View {
-        GeometryReader { proxy in
-            // Jede Seite nimmt die ganze Breite ein, damit sie vergrößert bis an den Rand reicht.
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(session.pages) { page in
-                        Group {
-                            if let image = page.preview {
-                                ZoomablePage(image: image, isCurrent: page.id == session.currentID, matches: page.matches, currentMatch: session.currentMatch?.page == page.id ? session.currentMatch?.index : nil)
-                            } else {
-                                PageImage(image: nil).overlay { ProgressView().tint(.gray) }
-                                    .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
-                            }
+        // Jede Seite nimmt die ganze Breite ein, damit sie vergrößert bis an den Rand reicht.
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(session.pages) { page in
+                    Group {
+                        if let image = page.preview {
+                            ZoomablePage(image: image, isCurrent: page.id == session.currentID, matches: page.matches, currentMatch: session.currentMatch?.page == page.id ? session.currentMatch?.index : nil)
+                        } else {
+                            PageImage(image: nil).overlay { ProgressView().tint(.gray) }
+                                .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
                         }
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .accessibilityElement().accessibilityLabel("Seite").accessibilityAddTraits(.isImage)
                     }
-                }.scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
-            .scrollPosition(id: $session.currentID, anchor: .center)
-            .clipped()
+                    .containerRelativeFrame([.horizontal, .vertical])
+                    .accessibilityElement().accessibilityLabel("Seite").accessibilityAddTraits(.isImage)
+                }
+            }.scrollTargetLayout()
         }
+        .scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
+        .scrollPosition(id: $session.currentID, anchor: .center)
+        .clipped()
     }
 
     private var tools: some View {
@@ -195,6 +198,50 @@ struct ReviewTools: ToolbarContent {
             Button("Drehen", systemImage: "rotate.right", action: rotate).disabled(!isEnabled)
             ColorTool(selection: color, isInToolbar: true, choose: setColor).disabled(!isEnabled)
         }
+    }
+}
+
+/// Alle Seiten über der Karte: Ein Tipp zeigt die Seite groß, die letzte Kachel nimmt eine weitere auf.
+private struct PageGrid: View {
+    let session: ScanSession
+    let addPage: () -> Void
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
+                    ForEach(Array(session.pages.enumerated()), id: \.element.id) { index, page in tile(page, index + 1) }
+                    Button(action: addPage) {
+                        RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.18)).aspectRatio(0.707, contentMode: .fit)
+                            .overlay { Image(systemName: "plus.viewfinder").font(.title2).foregroundStyle(.tint) }
+                    }
+                    .buttonStyle(.plain).disabled(session.pages.isEmpty).accessibilityLabel("Weitere Seite")
+                }
+                .padding(.vertical, 20)
+            }
+            .scrollIndicators(.hidden)
+            // Der Rand liegt außen, sonst schiebt der Sprung zu einer Kachel ihn seitlich weg.
+            .padding(.leading, 18).padding(.trailing, 10)
+            .task(id: session.currentID) {
+                // Beim Öffnen stehen die Kacheln erst nach dem ersten Aufbau.
+                guard let id = session.currentID, (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
+                withAnimation { reader.scrollTo(id) }
+            }
+        }
+    }
+
+    private func tile(_ page: ScanPage, _ number: Int) -> some View {
+        let isCurrent = page.id == session.currentID
+        return Button { withAnimation { session.currentID = page.id } } label: {
+            PageImage(image: page.preview).clipShape(.rect(cornerRadius: 6))
+                .overlay { if page.preview == nil { ProgressView().tint(.gray) } }
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(isCurrent ? Color.accentColor : .black.opacity(0.12), lineWidth: isCurrent ? 3 : 1) }
+                .overlay(alignment: .topLeading) {
+                    Text(verbatim: "\(number)").font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                        .frame(minWidth: 20, minHeight: 20).background(isCurrent ? Color.accentColor : .gray, in: .capsule).padding(6)
+                }
+        }
+        .buttonStyle(.plain).accessibilityLabel("Seite \(number) von \(session.pages.count)").accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }
 
