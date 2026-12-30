@@ -23,13 +23,6 @@
    "translucency": {
     "enabled": false,
     "value": 0.5
-   },
-   "position": {
-    "scale": 1.1,
-    "translation-in-points": [
-     0,
-     0
-    ]
    }
   },
   {
@@ -50,14 +43,7 @@
     "enabled": true,
     "value": 0.7
    },
-   "blur-material": 0.12,
-   "position": {
-    "scale": 1.1,
-    "translation-in-points": [
-     0,
-     0
-    ]
-   }
+   "blur-material": 0.12
   },
   {
    "layers": [
@@ -76,13 +62,6 @@
    "translucency": {
     "enabled": false,
     "value": 0.5
-   },
-   "position": {
-    "scale": 1.1,
-    "translation-in-points": [
-     0,
-     0
-    ]
    }
   }
  ],
