@@ -4,7 +4,7 @@
 
 Holzwurm ist ein Dokumentenscanner für das iPhone. Er öffnet sich direkt mit der Kamera, erkennt den Text und legt durchsuchbare PDFs ab. Die App ist in Entwicklung und noch nicht im App Store.
 
-*Holzwurm is an open-source document scanner for iPhone, available in English and German.*
+*Holzwurm, called Paperworm in English, is an open-source document scanner for iPhone, available in English and German.*
 
 <p>
   <img src="docs/assets/scannen.jpg" width="200" alt="Kameraansicht">
