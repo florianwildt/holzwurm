@@ -23,6 +23,8 @@ struct ReviewView: View {
         content
         .toolbar { toolbarTools }
         .background(Color.page.ignoresSafeArea())
+        // Getippt wird nur in Dialogen; ohne das schiebt deren Tastatur die Karte unter die senkrechte Systemleiste.
+        .ignoresSafeArea(.keyboard)
         .fullScreenCover(item: $croppedPage) { CropView(session: session, page: $0) }
         .fullScreenCover(isPresented: $selects) { SelectionView(session: session) }
         .sensoryFeedback(.success, trigger: saves)
@@ -178,8 +180,8 @@ private struct SaveCard: View {
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
     @Environment(\.toolbarVerticalEdge) private var toolbarEdge
-    @FocusState private var editsName: Bool
-    @State private var showsNameField = false
+    @State private var editsName = false
+    @State private var newName = ""
     @State private var editsIssuer = false
     @State private var issuer = ""
     @State private var picksFolder = false
@@ -201,6 +203,11 @@ private struct SaveCard: View {
         }
         .padding(.horizontal, 22).padding(.top, minimize == nil ? 22 : 6).padding(.bottom, 10)
         .background { UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34).fill(Color(.secondarySystemGroupedBackground)).ignoresSafeArea(edges: .bottom) }
+        .alert("Dateiname", isPresented: $editsName) {
+            TextField("Dateiname", text: $newName).autocorrectionDisabled()
+            Button("Abbrechen", role: .cancel) {}
+            Button("Übernehmen") { session.rename(newName) }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
         .alert("Unternehmen", isPresented: $editsIssuer) {
             TextField("Unternehmen", text: $issuer)
             Button("Abbrechen", role: .cancel) {}
@@ -209,8 +216,7 @@ private struct SaveCard: View {
         .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result, let favorite = library.addFavorite(folder) { session.setFavorite(favorite.id) }
         }
-        .onChange(of: editsIssuer || picksFolder || showsNameField) { isBusy = editsIssuer || picksFolder || showsNameField }
-        .onChange(of: editsName) { if !editsName { showsNameField = false } }
+        .onChange(of: editsIssuer || picksFolder || editsName) { isBusy = editsIssuer || picksFolder || editsName }
     }
 
     /// Löscht die gerade gezeigte Seite.
@@ -234,19 +240,14 @@ private struct SaveCard: View {
         }
     }
 
-    @ViewBuilder private var name: some View {
-        if showsNameField {
-            TextField("Dateiname", text: Binding { session.name } set: { session.rename($0) }).font(.title3.bold()).focused($editsName).submitLabel(.done)
-                .autocorrectionDisabled().onAppear { editsName = true }
-        } else {
-            Button { showsNameField = true } label: {
-                HStack {
-                    Text(session.name.isEmpty ? " " : session.name).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).truncationMode(.middle)
-                    Spacer()
-                    Image(systemName: "pencil").foregroundStyle(.tint)
-                }.contentShape(.rect)
-            }.buttonStyle(.plain).accessibilityHint("Dateinamen ändern")
-        }
+    private var name: some View {
+        Button { newName = session.name; editsName = true } label: {
+            HStack {
+                Text(session.name.isEmpty ? " " : session.name).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).truncationMode(.middle)
+                Spacer()
+                Image(systemName: "pencil").foregroundStyle(.tint)
+            }.contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityHint("Dateinamen ändern")
     }
 
     private var type: some View {
