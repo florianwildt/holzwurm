@@ -192,13 +192,13 @@ private struct SaveCard: View {
             if let minimize { Button(action: minimize) { Handle().frame(maxWidth: .infinity, minHeight: 16).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Angaben ausblenden") }
             name
             Divider()
-            HStack { type; Spacer(minLength: 12); company }
+            HStack(spacing: 0) { type.layoutPriority(1); Spacer(minLength: 12); company }
             Divider()
             target
             HStack(spacing: 12) {
-                share
-                PrimaryButton(title: "Sichern", isWorking: session.isSaving, action: save).disabled(!session.isReady || session.isSaving)
                 delete
+                PrimaryButton(title: "Sichern", isWorking: session.isSaving, action: save).disabled(!session.isReady || session.isSaving)
+                share
             }
         }
         .padding(.horizontal, 22).padding(.top, minimize == nil ? 22 : 6).padding(.bottom, 10)
@@ -256,24 +256,25 @@ private struct SaveCard: View {
                 ForEach(DocumentType.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
             }.pickerStyle(.inline)
         } label: {
-            field(session.details.type?.title ?? String(localized: "Typ"), "doc.text", isSure: session.details.typeIsSure)
-        }.buttonStyle(.plain)
+            field(session.details.type?.title ?? String(localized: "Typ"), "doc.text", action: "chevron.up.chevron.down", isSure: session.details.typeIsSure)
+        }.fieldCapsule()
     }
 
     private var company: some View {
         Button { issuer = session.details.issuer ?? ""; editsIssuer = true } label: {
-            field(session.details.issuer ?? String(localized: "Unternehmen"), "building.2", isSure: session.details.issuerIsSure)
-        }.buttonStyle(.plain)
+            field(session.details.issuer ?? String(localized: "Unternehmen"), "building.2", action: "pencil", isSure: session.details.issuerIsSure)
+        }.fieldCapsule()
     }
 
-    /// Unsicher Erkanntes steht in der Akzentfarbe mit Fragezeichen, bis es bestätigt ist.
-    private func field(_ title: String, _ symbol: String, isSure: Bool) -> some View {
+    /// `action` zeigt, was ein Tipp öffnet: Pfeil für ein Menü, Stift für eine Eingabe. Unsicher Erkanntes steht in der Akzentfarbe mit Fragezeichen, bis es bestätigt ist.
+    private func field(_ title: String, _ symbol: String, action: String, isSure: Bool = true) -> some View {
         let marks = !isSure && session.detailsAreReady
-        return HStack(spacing: 6) {
-            Label(title, systemImage: symbol).lineLimit(1)
-            if marks { Image(systemName: "questionmark.circle.fill").font(.footnote) }
+        return HStack(spacing: 8) {
+            Label(title, systemImage: symbol).lineLimit(1).foregroundStyle(marks ? Color.accentColor : Color.primary)
+            if marks { Image(systemName: "questionmark.circle.fill").font(.footnote).foregroundStyle(Color.accentColor) }
+            Image(systemName: action).font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
         }
-        .foregroundStyle(marks ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)).frame(minHeight: 28).contentShape(.rect)
+        .font(.body.weight(.medium))
         .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityValue(marks ? Text("Unsicher") : Text(verbatim: ""))
     }
 
@@ -288,12 +289,8 @@ private struct SaveCard: View {
                 Button("Favorit hinzufügen", systemImage: "plus") { picksFolder = true }
             } label: {
                 let favorite = library.favorite(session.favoriteID)
-                HStack(spacing: 8) {
-                    Label(favorite?.name ?? defaultTarget, systemImage: favorite != nil ? "folder.fill" : settings.usesCloud ? "icloud.fill" : "iphone").lineLimit(1).foregroundStyle(Color.primary)
-                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
-                }.font(.body.weight(.medium))
-            }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                field(favorite?.name ?? defaultTarget, favorite != nil ? "folder.fill" : settings.usesCloud ? "icloud.fill" : "iphone", action: "chevron.up.chevron.down")
+            }.fieldCapsule()
             Spacer(minLength: 0)
             Group {
                 if let bytes = session.byteCount { Text(verbatim: "PDF · \(bytes.fileSize)").foregroundStyle(.secondary).monospacedDigit() } else { ProgressView() }
@@ -302,6 +299,11 @@ private struct SaveCard: View {
     }
 
     private var defaultTarget: String { settings.usesCloud ? "iCloud Drive" : String(localized: "Auf meinem iPhone") }
+}
+
+private extension View {
+    /// Graue Kapsel für antippbare Angaben der Karte.
+    func fieldCapsule() -> some View { buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small) }
 }
 
 /// Mehrere Seiten auf einmal drehen, umfärben oder löschen.
