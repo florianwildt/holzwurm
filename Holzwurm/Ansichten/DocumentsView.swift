@@ -326,7 +326,8 @@ private struct EditView: View {
 
     var body: some View {
         // Steht schon vor dem Laden der Seiten, damit beim Hineinschieben weder Inhalt noch Leisten wechseln.
-        ReviewView(session: session, isBusy: $isBusy, addPage: { scans = true }, didSave: finish)
+        // Ein gesichertes Dokument zeigt zuerst nur seine Seiten.
+        ReviewView(session: session, isBusy: $isBusy, isMinimized: true, addPage: { scans = true }, didSave: finish)
         .navigationBarTitleDisplayMode(.inline)
         // Sind alle Seiten gelöscht oder ist die Datei nicht lesbar, gibt es nichts zu bearbeiten.
         .onChange(of: session.pages.isEmpty) { if session.pages.isEmpty { finish() } }

@@ -7,12 +7,13 @@ struct ReviewView: View {
     @Binding var isBusy: Bool
     /// Ohne Kamera daneben: Aufgeklappt trennt der Falz die Seiten von den Angaben.
     var fillsScreen = false
+    /// Blendet die Karte mit den Angaben aus; der Anfangswert kommt von außen.
+    @State var isMinimized = false
     let addPage: () -> Void
     let didSave: () -> Void
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.toolbarVerticalEdge) private var toolbarEdge
-    @State private var isMinimized = false
     @State private var drag: CGFloat = 0
     @State private var croppedPage: ScanPage?
     @State private var selects = false
