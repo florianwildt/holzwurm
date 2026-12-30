@@ -84,6 +84,7 @@ import UIKit
 
     var isReady: Bool { !pages.isEmpty && detailsAreReady && !pages.contains { $0.needsWork(settings.compression) } }
     var byteCount: Int? { isReady ? pages.reduce(0) { $0 + ($1.finished?.jpeg.count ?? 0) } : nil }
+    var finishedCount: Int { pages.count { !$0.needsWork(settings.compression) } }
     var currentIndex: Int { pages.firstIndex { $0.id == currentID } ?? 0 }
 
     // MARK: Seiten

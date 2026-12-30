@@ -2,6 +2,8 @@ import SwiftUI
 
 struct DocumentsView: View {
     let camera: Camera
+    /// Der neue Scan; steht oben, solange er noch gesichert wird.
+    let scan: ScanSession
     @State var selection: Set<UUID>
     /// Öffnet gleich mit aktivem Suchfeld.
     var searches = false
@@ -25,14 +27,16 @@ struct DocumentsView: View {
     @State private var editor: ScanSession?
     @Environment(AppSettings.self) private var settings
 
-    private struct Search: Equatable { var query: String; var entries: [DocumentEntry] }
+    private struct Search: Equatable { var query: String; var entries: [DocumentEntry]; var sort: DocumentSort }
     private var words: [String] { TextSearch.words(query) }
+    private var isSaving: Bool { scan.leaving != nil && !scan.pages.isEmpty }
     private var selects: Bool { editMode.isEditing }
     private var shared: [URL] { selects ? library.entries.filter { selection.contains($0.id) }.map(\.url) : [] }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
+                if isSaving, words.isEmpty { Section { SavingRow(scan: scan) }.selectionDisabled() }
                 Section {
                     ForEach(results) { result in
                         NavigationLink(value: result.id) { DocumentRow(result: result, words: words) }
@@ -45,12 +49,15 @@ struct DocumentsView: View {
             .scrollContentBackground(sizeClass == .compact ? .hidden : .automatic)
             .background { if sizeClass == .compact { Color.page.ignoresSafeArea() } }
             .overlay {
-                if resultsAreReady, results.isEmpty { if words.isEmpty { ContentUnavailableView("Keine Dokumente", systemImage: "doc.text") } else { ContentUnavailableView.search(text: query) } }
+                if resultsAreReady, results.isEmpty, !isSaving || !words.isEmpty { if words.isEmpty { ContentUnavailableView("Keine Dokumente", systemImage: "doc.text") } else { ContentUnavailableView.search(text: query) } }
             }
             .environment(\.editMode, $editMode)
             .navigationTitle(selects ? "\(selection.count) ausgewählt" : "Dokumente")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name oder Inhalt")
-            .searchFocused($searchIsFocused)
+            .animation(.default, value: isSaving)
+            .scrollDismissesKeyboard(.immediately)
+            .safeAreaBar(edge: .top) { SearchField(query: $query, isFocused: $searchIsFocused).padding(.horizontal).padding(.bottom, 8) }
+            // Schwebt über der Liste, weil die Systemleiste keine größeren Knöpfe zulässt.
+            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { if !searchIsFocused { scanButton } }
             .task {
                 // Das Suchfeld nimmt den Fokus erst nach dem Einblenden an.
                 guard searches else { return }
@@ -59,20 +66,18 @@ struct DocumentsView: View {
             }
             .toolbar {
                 DocumentTools(selects: selects, canSelect: !results.isEmpty, shared: shared, toggle: toggleSelecting) { showsSettings = true }
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) { Button("Scannen", systemImage: "camera") { editor?.saveOnLeaving(); dismiss() } }
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 340, max: 480)
         } detail: {
             detail
         }
-        .task(id: Search(query: query, entries: library.entries)) {
+        .task(id: Search(query: query, entries: library.entries, sort: settings.sort)) {
             // Beim Tippen kurz warten, damit nur der letzte Stand sucht.
             if resultsAreReady, !query.isEmpty { try? await Task.sleep(for: .milliseconds(80)) }
             guard !Task.isCancelled else { return }
             let found = await library.search(query)
             guard !Task.isCancelled else { return }
-            results = found; resultsAreReady = true
+            results = settings.sort.sorted(found); resultsAreReady = true
         }
         .alert("Umbenennen", isPresented: Binding { renamed != nil } set: { if !$0 { renamed = nil } }, presenting: renamed) { entry in
             TextField("Dateiname", text: $newName)
@@ -92,6 +97,15 @@ struct DocumentsView: View {
         }
         .sheet(isPresented: $showsSettings) { SettingsView() }
         .problemAlert(Binding { !showsSettings ? library.problem : nil } set: { library.problem = $0 })
+    }
+
+    private var scanButton: some View {
+        Button { editor?.saveOnLeaving(); dismiss() } label: {
+            Image(systemName: "camera.fill").font(.system(size: 26, weight: .medium)).foregroundStyle(.white).frame(width: 68, height: 68)
+                .background(LinearGradient(colors: GradientButtonStyle.colors, startPoint: .leading, endPoint: .trailing), in: .circle)
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3).contentShape(.circle)
+        }
+        .buttonStyle(.plain).accessibilityLabel("Scannen").padding(.horizontal, 22).padding(.vertical, 8)
     }
 
     private func toggleSelecting() {
@@ -119,6 +133,75 @@ struct DocumentsView: View {
         if let editor, let id = editor.entry?.id, id == openID, library.entries.contains(where: { $0.id == id }) {
             EditView(session: editor, camera: camera) { closeEditor(id) }.id(ObjectIdentifier(editor))
         } else { EmptyEditor() }
+    }
+}
+
+/// Suchfeld mit Sortiermenü; beim Suchen steht dort der Knopf zum Leeren.
+private struct SearchField: View {
+    @Binding var query: String
+    @FocusState.Binding var isFocused: Bool
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Name oder Inhalt", text: $query).focused($isFocused).submitLabel(.search).autocorrectionDisabled()
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 34, height: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).accessibilityLabel("Löschen")
+            } else {
+                Menu {
+                    ForEach(SortKey.allCases, id: \.self) { key in
+                        Toggle(isOn: Binding { settings.sort.key == key } set: { _ in settings.sort.choose(key) }) {
+                            Text(key.title)
+                            if settings.sort.key == key { key.order(isAscending: settings.sort.isAscending) }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down").font(.system(size: 15, weight: .medium)).foregroundStyle(.tint).frame(width: 34, height: 34)
+                        .background(Color(.secondarySystemGroupedBackground), in: .circle).frame(height: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Sortieren")
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 5).frame(height: 44)
+        .background(Color(.tertiarySystemFill), in: .capsule)
+        .contentShape(.capsule).onTapGesture { isFocused = true }
+    }
+}
+
+private extension SortKey {
+    var title: LocalizedStringKey { switch self { case .date: "Datum"; case .name: "Name"; case .type: "Typ"; case .issuer: "Unternehmen"; case .size: "Größe" } }
+
+    func order(isAscending: Bool) -> Text {
+        switch self {
+        case .date: isAscending ? Text("Älteste zuerst") : Text("Neueste zuerst")
+        case .size: isAscending ? Text("Kleinste zuerst") : Text("Größte zuerst")
+        case .name, .type, .issuer: Text(verbatim: isAscending ? "A–Z" : "Z–A")
+        }
+    }
+}
+
+/// Platzhalter für den neuen Scan, bis er gesichert in der Liste steht.
+private struct SavingRow: View {
+    let scan: ScanSession
+
+    var body: some View {
+        let done = scan.finishedCount, count = scan.pages.count
+        HStack(spacing: 14) {
+            PageImage(image: scan.pages.first?.preview).frame(width: 39, height: 55).overlay { RoundedRectangle(cornerRadius: 2).stroke(.black.opacity(0.12)) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.85)
+                Text("\(done) von \(count) Seiten gesichert").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Spacer(minLength: 0)
+            ProgressRing(value: Double(done) / Double(max(count, 1)))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var title: String {
+        [scan.details.type?.title, scan.details.issuer].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? scan.name.nonEmpty ?? String(localized: "Dokument")
     }
 }
 
@@ -236,8 +319,6 @@ private struct EditView: View {
         // Steht schon vor dem Laden der Seiten, damit beim Hineinschieben weder Inhalt noch Leisten wechseln.
         ReviewView(session: session, isBusy: $isBusy, addPage: { scans = true }, didSave: finish)
         .navigationBarTitleDisplayMode(.inline)
-        // Sonst hält die untere Leiste der Liste während des Übergangs Platz frei, und der Inhalt springt danach.
-        .toolbar(.hidden, for: .bottomBar)
         // Sind alle Seiten gelöscht oder ist die Datei nicht lesbar, gibt es nichts zu bearbeiten.
         .onChange(of: session.pages.isEmpty) { if session.pages.isEmpty { finish() } }
         .fullScreenCover(isPresented: $scans, onDismiss: { if isFinished { close() } }) {

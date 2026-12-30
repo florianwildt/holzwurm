@@ -54,7 +54,7 @@ struct RootView: View {
         content
             .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
             .sheet(isPresented: $showsSettings) { SettingsView() }
-            .fullScreenCover(isPresented: $showsDocuments, onDismiss: { openedDocument = nil; searches = false; isEditing = false }) { DocumentsView(camera: camera, selection: Set([openedDocument].compactMap(\.self)), searches: searches, isEditing: $isEditing).id(openedDocument) }
+            .fullScreenCover(isPresented: $showsDocuments, onDismiss: { openedDocument = nil; searches = false; isEditing = false }) { DocumentsView(camera: camera, scan: session, selection: Set([openedDocument].compactMap(\.self)), searches: searches, isEditing: $isEditing).id(openedDocument) }
             .problemAlert(Binding { isCovered ? nil : session.problem ?? library.problem } set: { _ in session.problem = nil; library.problem = nil })
             .alert("Letzten Scan fortsetzen?", isPresented: Binding { asksToResume } set: { _ in }) {
                 Button("Verwerfen", role: .destructive) { session.discardRestored() }

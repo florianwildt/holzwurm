@@ -78,6 +78,20 @@ struct Handle: View {
     var body: some View { Capsule().fill(Color(.tertiaryLabel)).frame(width: 40, height: 5) }
 }
 
+/// Fortschritt als Kreis im Farbverlauf.
+struct ProgressRing: View {
+    let value: Double
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color(.systemFill), lineWidth: 4)
+            Circle().trim(from: 0, to: value)
+                .stroke(AngularGradient(colors: GradientButtonStyle.colors, center: .center, startAngle: .zero, endAngle: .degrees(360 * max(value, 0.01))), style: .init(lineWidth: 4, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 30, height: 30).animation(.snappy, value: value)
+    }
+}
+
 struct PrimaryButton: View {
     let title: LocalizedStringKey
     var symbol: String?
@@ -97,7 +111,7 @@ struct PrimaryButton: View {
 struct GradientButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     static let pink = Color(red: 0.88, green: 0.50, blue: 0.69)
-    private static let colors = [Color(red: 0.18, green: 0.57, blue: 0.97), Color(red: 0.36, green: 0.55, blue: 0.96), Color(red: 0.61, green: 0.53, blue: 0.93), pink]
+    static let colors = [Color(red: 0.18, green: 0.57, blue: 0.97), Color(red: 0.36, green: 0.55, blue: 0.96), Color(red: 0.61, green: 0.53, blue: 0.93), pink]
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.foregroundStyle(.white).tint(.white).padding(.vertical, 7)
