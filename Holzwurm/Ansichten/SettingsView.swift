@@ -5,29 +5,28 @@ struct SettingsView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var picksFolder = false
-    @State private var sample: Sample?
+    /// Größe einer Beispielseite mit den gewählten Einstellungen.
+    @State private var sampleBytes: Int?
 
-    private struct Sample { var key: Key; var image: UIImage; var bytes: Int }
     private struct Key: Equatable { var compression: Compression; var color: PageColor }
 
     var body: some View {
         @Bindable var settings = settings
         NavigationStack {
             Form {
-                Section("Standardfarbe") {
-                    Picker("Standardfarbe", selection: $settings.color) { ForEach(PageColor.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                Section("Beim Start öffnen") {
+                    Picker("Beim Start öffnen", selection: $settings.startScreen) { ForEach(StartScreen.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
                 }
-                Section("Komprimierung") {
-                    Color.white.frame(height: 130).overlay {
-                        if let sample { GeometryReader { proxy in Image(uiImage: sample.image).resizable().frame(width: proxy.size.width * 1.12, height: proxy.size.width * 1.12 * sample.image.size.height / sample.image.size.width).offset(x: -proxy.size.width * 0.06, y: -proxy.size.width * 0.66) } }
-                    }.clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(settings.compression.title).font(.headline)
-                        Spacer()
-                        if let sample { Text("≈ \(sample.bytes.fileSize) pro Seite").foregroundStyle(.secondary).monospacedDigit() }
+                Section("Scannen") {
+                    VStack(alignment: .leading) {
+                        Text("Standardfarbe")
+                        Picker("Standardfarbe", selection: $settings.color) { ForEach(PageColor.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
                     }
-                    Slider(value: Binding { Double(settings.compression.rawValue) } set: { settings.compression = Compression(rawValue: Int($0.rounded())) ?? .balanced }, in: 0...3, step: 1) { Text("Komprimierung") }
-                        minimumValueLabel: { Text("Klein") } maximumValueLabel: { Text("Scharf") }
+                    VStack(alignment: .leading) {
+                        LabeledContent("Dateigröße") { if let sampleBytes { Text("≈ \(sampleBytes.fileSize) pro Seite").monospacedDigit() } }
+                        Picker("Dateigröße", selection: $settings.compression) { ForEach(Compression.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                    }
+                    Toggle("Umgeknickte Ecken füllen", isOn: $settings.fillsCorners)
                 }
                 Section("Ablage") {
                     Toggle(isOn: $settings.copiesToCloud) { Label { Text(verbatim: "iCloud Drive") } icon: { Image(systemName: "icloud") } }.disabled(!AppSettings.cloudIsAvailable)
@@ -35,9 +34,8 @@ struct SettingsView: View {
                     ForEach(library.favorites) { favorite in
                         NavigationLink { FavoriteView(favorite: favorite) } label: { LabeledContent { Text(favorite.rule) } label: { Label(favorite.name, systemImage: "folder") } }
                     }.onDelete(perform: library.removeFavorites)
-                    Button("Ordner hinzufügen", systemImage: "plus") { picksFolder = true }
+                    Button("Favorit hinzufügen", systemImage: "plus") { picksFolder = true }
                 }
-                Section("Scannen") { Toggle("Umgeknickte Ecken füllen", isOn: $settings.fillsCorners) }
             }
             .navigationTitle("Einstellungen")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig", systemImage: "checkmark") { dismiss() } } }
@@ -45,13 +43,9 @@ struct SettingsView: View {
         }
         .problemAlert(Binding { library.problem } set: { library.problem = $0 })
         .task(id: Key(compression: settings.compression, color: settings.color)) {
-            let key = Key(compression: settings.compression, color: settings.color)
-            let result = await Task.detached(priority: .userInitiated) { () -> (UIImage, Int)? in
-                guard let page = PageProcessor.finish(SamplePage.image, color: key.color, compression: key.compression, lines: []), let image = UIImage(data: page.jpeg) else { return nil }
-                return (image, page.jpeg.count)
-            }.value
-            guard !Task.isCancelled, let result else { return }
-            sample = Sample(key: key, image: result.0, bytes: result.1)
+            let compression = settings.compression, color = settings.color
+            let bytes = await Task.detached(priority: .userInitiated) { PageProcessor.finish(SamplePage.image, color: color, compression: compression, lines: [])?.jpeg.count }.value
+            if !Task.isCancelled { sampleBytes = bytes }
         }
     }
 }
@@ -62,7 +56,11 @@ private enum SamplePage {
 }
 
 extension Compression {
-    var title: LocalizedStringKey { switch self { case .small: "Klein"; case .balanced: "Ausgewogen"; case .sharp: "Scharf"; case .maximum: "Sehr scharf" } }
+    var title: LocalizedStringKey { switch self { case .small: "Klein"; case .balanced: "Standard"; case .sharp: "Groß" } }
+}
+
+extension StartScreen {
+    var title: LocalizedStringKey { switch self { case .camera: "Kamera"; case .documents: "Dokumente" } }
 }
 
 private extension Favorite {
@@ -71,10 +69,17 @@ private extension Favorite {
 
 private struct FavoriteView: View {
     @State var favorite: Favorite
+    /// Name in der App; der Ordner selbst heißt weiter wie bisher. Leer gilt der letzte Name.
+    @State private var name: String
     @Environment(Library.self) private var library
+
+    init(favorite: Favorite) { _favorite = State(initialValue: favorite); _name = State(initialValue: favorite.name) }
 
     var body: some View {
         Form {
+            LabeledContent("Name") {
+                TextField("Name", text: $name, prompt: Text(verbatim: favorite.name)).multilineTextAlignment(.trailing).autocorrectionDisabled().submitLabel(.done)
+            }
             Picker("Typ", selection: $favorite.type) {
                 Text("Keiner").tag(DocumentType?.none)
                 ForEach(DocumentType.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
@@ -84,6 +89,7 @@ private struct FavoriteView: View {
             }
         }
         .navigationTitle(favorite.name).navigationBarTitleDisplayMode(.inline)
+        .onChange(of: name) { if let name = name.trimmingCharacters(in: .whitespaces).nonEmpty { favorite.name = name } }
         .onChange(of: favorite) { library.update(favorite) }
     }
 }

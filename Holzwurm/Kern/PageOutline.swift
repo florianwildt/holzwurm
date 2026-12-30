@@ -8,6 +8,16 @@ struct PageMask {
     private(set) var count = 0
     private var size: Int { Self.size }
 
+    init?(_ quad: Quad) {
+        let n = CGFloat(Self.size)
+        guard let context = CGContext(data: nil, width: Self.size, height: Self.size, bitsPerComponent: 8, bytesPerRow: Self.size, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return nil }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.addLines(between: quad.outline().map { CGPoint(x: $0.x * n, y: (1 - $0.y) * n) })
+        context.closePath(); context.fillPath()
+        guard let image = context.makeImage() else { return nil }
+        self.init(image)
+    }
+
     init?(_ image: CGImage) {
         let n = Self.size
         var pixels = [UInt8](repeating: 0, count: n * n)

@@ -15,14 +15,14 @@ import SwiftUI
 
     var body: some Scene {
         WindowGroup {
-            RootView(session: session, camera: camera)
+            RootView(session: session, camera: camera, startScreen: settings.startScreen)
                 .environment(settings).environment(library)
                 .tint(Color.accentColor)
         }
     }
 }
 
-/// Start ist immer die Kamera. Aufgeklappt liegt die Prüfung daneben, sonst folgt sie nach „Fertig“.
+/// Start ist je nach Einstellung die Kamera oder die Dokumentenliste. Aufgeklappt liegt die Prüfung daneben, sonst folgt sie nach „Fertig“.
 struct RootView: View {
     let session: ScanSession
     let camera: Camera
@@ -32,21 +32,34 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsReview = false
     @State private var showsSettings = false
-    @State private var showsDocuments = false
+    @State private var showsDocuments: Bool
     @State private var openedDocument: UUID?
+    @State private var searches = false
     @State private var reviewIsBusy = false
     @State private var isWide = false
     @State private var isEditing = false
     @State private var isReceiving = false
+    @State private var hasReceived = false
 
-    private var isCovered: Bool { showsSettings || showsDocuments || reviewIsBusy }
+    init(session: ScanSession, camera: Camera, startScreen: StartScreen) {
+        self.session = session; self.camera = camera
+        _showsDocuments = State(initialValue: startScreen == .documents)
+    }
+
+    private var isCovered: Bool { showsSettings || showsDocuments || reviewIsBusy || !session.restored.isEmpty }
+    /// Erst nach dem Abholen geteilter Dateien, damit sich die Abfrage nicht mit deren Ansicht überschneidet.
+    private var asksToResume: Bool { hasReceived && !session.restored.isEmpty && !showsDocuments && !showsSettings }
 
     var body: some View {
         content
             .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
             .sheet(isPresented: $showsSettings) { SettingsView() }
-            .fullScreenCover(isPresented: $showsDocuments, onDismiss: { openedDocument = nil }) { DocumentsView(camera: camera, selection: openedDocument, isEditing: $isEditing).id(openedDocument) }
+            .fullScreenCover(isPresented: $showsDocuments, onDismiss: { openedDocument = nil; searches = false; isEditing = false }) { DocumentsView(camera: camera, selection: Set([openedDocument].compactMap(\.self)), searches: searches, isEditing: $isEditing).id(openedDocument) }
             .problemAlert(Binding { isCovered ? nil : session.problem ?? library.problem } set: { _ in session.problem = nil; library.problem = nil })
+            .alert("Letzten Scan fortsetzen?", isPresented: Binding { asksToResume } set: { _ in }) {
+                Button("Verwerfen", role: .destructive) { session.discardRestored() }
+                Button("Fortsetzen", role: .cancel) { session.keepRestored() }
+            }
             .onChange(of: settings.compression) { session.work() }
             .onChange(of: session.pages.isEmpty) { if session.pages.isEmpty { showsReview = false } }
             .task(id: scenePhase) {
@@ -62,7 +75,7 @@ struct RootView: View {
     private func receive() async {
         guard !isReceiving else { return }
         isReceiving = true
-        defer { isReceiving = false }
+        defer { isReceiving = false; hasReceived = true }
         let items = await Task.detached { Inbox.items() }.value
         guard !items.isEmpty else { return }
         var firstPage: UUID?, document: UUID?
@@ -85,34 +98,39 @@ struct RootView: View {
             // Die Dokumente brauchen die Kamera selbst, um Seiten zu ergänzen.
             Color.page.ignoresSafeArea()
         } else if sizeClass == .regular, isWide {
-            ArrangementView {
-                scanner(done: nil)
-            } secondary: {
-                if session.pages.isEmpty { recentDocuments } else { ReviewView(session: session, isBusy: $reviewIsBusy, addPage: camera.capture) {} }
-            }
-            .arrangementViewStyle(.split.axes(.horizontal))
-            .background(Color.page.ignoresSafeArea())
-        } else if showsReview, !session.pages.isEmpty {
-            ReviewView(session: session, isBusy: $reviewIsBusy, fillsScreen: true, addPage: { showsReview = false }) { showsReview = false }
-        } else {
-            scanner { showsReview = true }
-        }
-    }
-
-    private func scanner(done: (() -> Void)?) -> some View {
-        ScanView(session: session, camera: camera, isActive: !isCovered, openDocuments: { showsDocuments = true }, openSettings: { showsSettings = true }, done: done)
-    }
-
-    private var recentDocuments: some View {
-        List {
-            if !library.entries.isEmpty {
-                Section("Dokumente") {
-                    ForEach(library.entries.prefix(30)) { entry in
-                        Button { openedDocument = entry.id; showsDocuments = true } label: { DocumentRow(result: SearchResult(entry: entry), words: []) }.buttonStyle(.plain)
+            NavigationStack {
+                ArrangementView {
+                    scanner(done: nil)
+                } secondary: {
+                    if session.pages.isEmpty {
+                        RecentDocuments(open: { openedDocument = $0; showsDocuments = true }, search: { searches = true; showsDocuments = true }) { showsSettings = true }
+                    } else {
+                        ReviewView(session: session, isBusy: $reviewIsBusy, addPage: camera.capture, didSave: openLibrary)
+                            .toolbar { libraryButton }
                     }
                 }
+                .arrangementViewStyle(.split.axes(.horizontal))
+                .background(Color.page.ignoresSafeArea())
             }
+        } else if showsReview, !session.pages.isEmpty {
+            NavigationStack {
+                ReviewView(session: session, isBusy: $reviewIsBusy, fillsScreen: true, addPage: { showsReview = false }, didSave: openLibrary)
+                    .toolbar { libraryButton }.navigationBarTitleDisplayMode(.inline)
+            }
+        } else {
+            NavigationStack { scanner { showsReview = true } }
         }
-        .listStyle(.insetGrouped).safeAreaPadding(.leading).scrollContentBackground(.hidden)
+    }
+
+    /// Zurück zur Bibliothek; der laufende Scan bleibt erhalten.
+    private var libraryButton: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) { Button("Dokumente", systemImage: "chevron.backward", action: openLibrary) }
+    }
+
+    /// Nach dem Sichern geht es in die Dokumentenliste, nicht zurück zur Kamera.
+    private func openLibrary() { showsReview = false; openedDocument = nil; showsDocuments = true }
+
+    private func scanner(done: (() -> Void)?) -> some View {
+        ScanView(session: session, camera: camera, isActive: !isCovered, openDocuments: { showsDocuments = true }, openSettings: done == nil ? nil : { showsSettings = true }, done: done)
     }
 }

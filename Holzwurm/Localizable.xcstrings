@@ -1,1 +1,324 @@
-{ "sourceLanguage" : "de", "strings" : { }, "version" : "1.0" }
+{
+  "sourceLanguage" : "de",
+  "strings" : {
+    "„%@“ ist nicht lesbar." : {
+
+    },
+    "„%@“ konnte nicht in „%@“ abgelegt werden. Es wird beim nächsten Öffnen erneut versucht." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "„%1$@“ konnte nicht in „%2$@“ abgelegt werden. Es wird beim nächsten Öffnen erneut versucht."
+          }
+        }
+      }
+    },
+    "%@ · Seite %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Seite %2$lld"
+          }
+        }
+      }
+    },
+    "%lld ausgewählt" : {
+
+    },
+    "%lld Seiten" : {
+
+    },
+    "%lld Seiten löschen?" : {
+
+    },
+    "%lld Treffer" : {
+
+    },
+    "≈ %@ pro Seite" : {
+
+    },
+    "1 Seite" : {
+
+    },
+    "Abbrechen" : {
+
+    },
+    "Ablage" : {
+
+    },
+    "Alle" : {
+
+    },
+    "Angaben ausblenden" : {
+
+    },
+    "Angaben einblenden" : {
+
+    },
+    "Angebot" : {
+
+    },
+    "Auf meinem iPhone" : {
+
+    },
+    "Aufnehmen" : {
+
+    },
+    "Auftragsbestätigung" : {
+
+    },
+    "Aus" : {
+
+    },
+    "Auslösung" : {
+
+    },
+    "Auswählen" : {
+
+    },
+    "Automatisch" : {
+
+    },
+    "Blitz" : {
+
+    },
+    "Beim Start öffnen" : {
+
+    },
+    "Brief" : {
+
+    },
+    "Das Dokument konnte nicht geöffnet werden." : {
+
+    },
+    "Das hat nicht geklappt" : {
+
+    },
+    "Das PDF konnte nicht erstellt werden." : {
+
+    },
+    "Dateigröße" : {
+
+    },
+    "Dateiname" : {
+
+    },
+    "Dateinamen ändern" : {
+
+    },
+    "Der Ordner ist nicht erreichbar." : {
+
+    },
+    "Dokument" : {
+
+    },
+    "Dokument löschen?" : {
+
+    },
+    "Dokumente" : {
+
+    },
+    "Drehen" : {
+
+    },
+    "Ecke oben links" : {
+
+    },
+    "Ecke oben rechts" : {
+
+    },
+    "Ecke unten links" : {
+
+    },
+    "Ecke unten rechts" : {
+
+    },
+    "Ecken erkennen" : {
+
+    },
+    "Ein" : {
+
+    },
+    "Eine Seite ist nicht lesbar und wird nicht mitgesichert." : {
+
+    },
+    "Einstellungen" : {
+
+    },
+    "Einstellungen öffnen" : {
+
+    },
+    "Farbe" : {
+
+    },
+    "Favorit hinzufügen" : {
+
+    },
+    "Fertig" : {
+
+    },
+    "Fortsetzen" : {
+
+    },
+    "Fotos importieren" : {
+
+    },
+    "Groß" : {
+
+    },
+    "Gutschrift" : {
+
+    },
+    "Kamera" : {
+
+    },
+    "Kamera nicht verfügbar" : {
+
+    },
+    "Kein Zugriff auf die Kamera" : {
+
+    },
+    "Keine Dokumente" : {
+
+    },
+    "Keiner" : {
+
+    },
+    "Klein" : {
+
+    },
+    "Kontoauszug" : {
+
+    },
+    "Letzten Scan fortsetzen?" : {
+
+    },
+    "Lieferschein" : {
+
+    },
+    "Linke Seitenlinie" : {
+
+    },
+    "Links drehen" : {
+
+    },
+    "Löschen" : {
+
+    },
+    "Mahnung" : {
+
+    },
+    "Manuell" : {
+
+    },
+    "Name" : {
+
+    },
+    "Name oder Inhalt" : {
+
+    },
+    "Nicht alle Fotos konnten geladen werden." : {
+
+    },
+    "Obere Seitenlinie" : {
+
+    },
+    "OK" : {
+
+    },
+    "Ordner" : {
+
+    },
+    "Originale speichern" : {
+
+    },
+    "Quittung" : {
+
+    },
+    "Rechnung" : {
+
+    },
+    "Rechte Seitenlinie" : {
+
+    },
+    "Rechts drehen" : {
+
+    },
+    "Scannen" : {
+
+    },
+    "Schwarz-Weiß" : {
+
+    },
+    "Seite" : {
+
+    },
+    "Seite %lld" : {
+
+    },
+    "Seite %lld von %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Seite %1$lld von %2$lld"
+          }
+        }
+      }
+    },
+    "Seite löschen?" : {
+
+    },
+    "Sichern" : {
+
+    },
+    "Standard" : {
+
+    },
+    "Standardfarbe" : {
+
+    },
+    "Suchen" : {
+
+    },
+    "Teilen" : {
+
+    },
+    "Typ" : {
+
+    },
+    "Verwerfen" : {
+
+    },
+    "Übernehmen" : {
+
+    },
+    "Umbenennen" : {
+
+    },
+    "Umgeknickte Ecken füllen" : {
+
+    },
+    "Unsicher" : {
+
+    },
+    "Untere Seitenlinie" : {
+
+    },
+    "Unternehmen" : {
+
+    },
+    "Vertrag" : {
+
+    },
+    "Weitere Seite" : {
+
+    },
+    "Zuschneiden" : {
+
+    }
+  },
+  "version" : "1.0"
+}

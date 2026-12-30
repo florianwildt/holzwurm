@@ -47,6 +47,8 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     @ObservationIgnored private var originalsExport: Task<Void, Never>?
     /// Laufende eigene Änderungen im Ordner; solange ruht der Abgleich, sonst entstünden doppelte Einträge.
     @ObservationIgnored private var writes = 0
+    /// Laufendes Sichern verlassener Editoren je Dokument.
+    @ObservationIgnored private var backgroundSaves: [UUID: Task<Void, Never>] = [:]
     private let settings: AppSettings
 
     private struct Stored: Codable {
@@ -78,14 +80,14 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         writes += 1
         defer { writes -= 1 }
         let clean = FileNaming.sanitized(name)
+        let oldName = old.map { old in entries.first { $0.id == old.id }?.fileName ?? old.fileName }
         let fileName = try await Task.detached(priority: .userInitiated) { () -> String in
-            guard let old else { return try FolderAccess.write(pdf, name: clean, to: FolderAccess.localFolder) }
-            let current = try FolderAccess.write(pdf, name: clean, to: FolderAccess.localFolder, replacing: old.fileName)
+            guard let oldName else { return try FolderAccess.write(pdf, name: clean, to: FolderAccess.localFolder) }
+            let current = try FolderAccess.write(pdf, name: clean, to: FolderAccess.localFolder, replacing: oldName)
             return try FolderAccess.rename(current, to: clean, in: FolderAccess.localFolder)
         }.value
-        var entry = old ?? DocumentEntry(fileName: fileName, date: details.date ?? .now, pages: pages, byteCount: pdf.count)
-        // Die Originale können erst nach dem Öffnen des Dokuments abgelegt worden sein.
-        entry.originals = entries.first { $0.id == entry.id }?.originals ?? entry.originals
+        // Kopien und Originale können erst nach dem Öffnen des Dokuments abgelegt worden sein.
+        var entry = entries.first { $0.id == old?.id } ?? old ?? DocumentEntry(fileName: fileName, date: details.date ?? .now, pages: pages, byteCount: pdf.count)
         if entry.favoriteID != favoriteID { entry.favoriteName = nil }
         entry.fileName = fileName; entry.type = details.type; entry.issuer = details.issuer; entry.date = details.date ?? entry.date
         entry.pages = pages; entry.byteCount = pdf.count; entry.favoriteID = favoriteID
@@ -190,7 +192,39 @@ struct SearchResult: Identifiable, Equatable, Sendable {
 
     // MARK: Ändern
 
+    func backgroundSave(_ id: UUID) -> Task<Void, Never>? { backgroundSaves[id] }
+
+    /// Läuft auch zu Ende, wenn die App gleich danach in den Hintergrund geht.
+    func saveInBackground(_ id: UUID, _ work: @escaping @MainActor () async -> Void) {
+        let previous = backgroundSaves[id]
+        var token = UIBackgroundTaskIdentifier.invalid
+        let end = { @MainActor in
+            guard token != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(token); token = .invalid
+        }
+        token = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { end() } }
+        let task = Task {
+            await previous?.value
+            await work()
+            end()
+        }
+        backgroundSaves[id] = task
+        Task { await task.value; if backgroundSaves[id] == task { backgroundSaves[id] = nil } }
+    }
+
+    /// Neuer Name, Typ, Aussteller oder Ordner; die Seiten bleiben unangetastet.
+    func updateDetails(of entry: DocumentEntry, name: String, details: DocumentDetails, favoriteID: UUID?) async {
+        let entry = entries.first { $0.id == entry.id } ?? entry, url = entry.url
+        do {
+            let pdf = try await Task.detached { try Data(contentsOf: url) }.value
+            try await store(pdf, name: name, details: details, pages: entry.pages, favoriteID: favoriteID, replacing: entry)
+            await renameOriginals(of: entry.id)
+        } catch { problem = error.localizedDescription }
+    }
+
     func rename(_ entry: DocumentEntry, to name: String) async {
+        await backgroundSaves[entry.id]?.value
+        let entry = entries.first { $0.id == entry.id } ?? entry
         writes += 1
         defer { writes -= 1 }
         let clean = FileNaming.sanitized(name)
@@ -209,10 +243,11 @@ struct SearchResult: Identifiable, Equatable, Sendable {
 
     /// Löscht das Dokument samt Originalen in der App und im eigenen iCloud-Ordner. Kopien in Favoriten bleiben liegen.
     func delete(_ entry: DocumentEntry) async {
+        await backgroundSaves[entry.id]?.value
         writes += 1
         defer { writes -= 1 }
         // Die Liste kann einen älteren Stand übergeben.
-        let originals = entries.first { $0.id == entry.id }?.originals ?? entry.originals
+        let entry = entries.first { $0.id == entry.id } ?? entry, originals = entry.originals
         do {
             try await Task.detached {
                 try FolderAccess.delete(entry.fileName, in: FolderAccess.localFolder)

@@ -18,10 +18,40 @@ enum CornerDetector {
     }
 
     /// Findet den Umriss samt gewölbter Seiten; ohne brauchbare Maske zählt die Suche nach geraden Kanten.
-    static func thorough(_ image: CGImage, deep: Bool = false) async -> Quad? {
+    /// `checksCorners` prüft jede Ecke noch einmal einzeln; die schnelle erste Vorschau verzichtet darauf.
+    static func thorough(_ image: CGImage, deep: Bool = false, checksCorners: Bool = true) async -> Quad? {
         let base = ImageTools.scaled(image, maxDimension: 1600)
-        if let best = await outlines(base).max(by: { $0.score < $1.score }) { return best.quad }
+        if let best = await outlines(base).max(by: { $0.score < $1.score }) {
+            let quad = await reconsidered(best.quad, in: base)
+            return checksCorners ? await cornerChecked(quad, in: base) : quad
+        }
         return await straightEdges(image, deep: deep)
+    }
+
+    /// Neben hellen Gegenständen, etwa weißen Tasten, rutscht eine Ecke leicht vom Papier ab. Passt sie nach dem Verlängern der Seiten
+    /// deutlich besser, entscheidet ein Blick auf das verkleinerte Bild: Nur wenn auch er die neue Ecke findet, gilt sie.
+    private static func cornerChecked(_ quad: Quad, in base: CGImage) async -> Quad {
+        guard let moved = EdgeBitmap(base)?.straightened(quad), moved.gain >= 0.015 else { return quad }
+        let old = quad.corners[moved.corner], new = moved.quad.corners[moved.corner]
+        guard hypot(new.x - old.x, new.y - old.y) >= 0.012 else { return quad }
+        for size: CGFloat in [1400, 1250, 1100] {
+            guard let seen = await outlines(ImageTools.scaled(base, maxDimension: size)).max(by: { $0.score < $1.score })?.quad.corners[moved.corner] else { continue }
+            let distance = hypot(seen.x - new.x, seen.y - new.y)
+            if distance < 0.01, distance < hypot(seen.x - old.x, seen.y - old.y) / 2 { return moved.quad }
+        }
+        return quad
+    }
+
+    /// Schatten schneiden manchmal Kerben in den Umriss. Hat der Rand einen steilen Absatz, folgen zwei weitere Blicke: ohne Schatten
+    /// und verkleinert. Sind sich beide einig und ist ihr Rand glatter, gilt ihr Umriss; echte Knicke im Papier sehen alle gleich.
+    private static func reconsidered(_ quad: Quad, in base: CGImage) async -> Quad {
+        let step = PageOutline.step(quad)
+        guard step >= 0.03, let mask = PageMask(quad),
+              let light = await outlines(PageLight.evened(base)).max(by: { $0.score < $1.score })?.quad, PageOutline.step(light) < step - 0.02,
+              let lightMask = PageMask(light), lightMask.overlap(mask) < 0.97,
+              let small = await outlines(ImageTools.scaled(base, maxDimension: 1100)).max(by: { $0.score < $1.score })?.quad,
+              let smallMask = PageMask(small), lightMask.overlap(smallMask) > 0.94 else { return quad }
+        return light
     }
 
     /// Möglicher Umriss mit allem, was für oder gegen ihn spricht.
@@ -351,9 +381,14 @@ private actor DocumentVision {
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
     func page(_ handler: ImageRequestHandler, withMask: Bool = false) async -> (page: DetectedDocumentObservation, mask: PageMask?)? {
+        #if targetEnvironment(simulator)
+        // Der Simulator liefert zu jedem Bild dieselbe falsche Maske; dort zählen nur gerade Kanten.
+        return nil
+        #else
         if isBusy { await withCheckedContinuation { waiting.append($0) } } else { isBusy = true }
         defer { if waiting.isEmpty { isBusy = false } else { waiting.removeFirst().resume() } }
         guard let page = try? await handler.perform(DetectDocumentSegmentationRequest()) else { return nil }
         return (page, withMask ? (try? page.globalSegmentationMask.cgImage).flatMap { PageMask($0) } : nil)
+        #endif
     }
 }

@@ -114,6 +114,20 @@ struct EdgeBitmap: Sendable {
         return Fit(quad: result, support: (supports.reduce(0, +) / 4 + supports.min()!) / 2)
     }
 
+    /// Verlängert an jeder Ecke probeweise eine der beiden Seiten aus ihrem sicheren Teil. Liefert die Fassung mit der deutlichsten
+    /// Papierkante und den Gewinn gegenüber dem Ausgangswert; nil, wenn keine besser ist.
+    func straightened(_ quad: Quad) -> (quad: Quad, corner: Int, gain: CGFloat)? {
+        func value(_ fit: Fit) -> CGFloat { fit.support - 1.5 * max(PageOutline.step(fit.quad) - 0.05, 0) }
+        guard let original = fitted(quad).map(value) else { return nil }
+        var best: (quad: Quad, corner: Int, gain: CGFloat)?
+        for corner in 0..<4 { for atEnd in [true, false] { for share: CGFloat in [0.15, 0.3, 0.45] {
+            guard let other = quad.extended(corner, atEnd: atEnd, share: share), let fit = fitted(other) else { continue }
+            let gain = value(fit) - original
+            if gain > best?.gain ?? 0 { best = (fit.quad, corner, gain) }
+        } } }
+        return best
+    }
+
     /// 1, wenn das Blatt heller ist als seine Umgebung, sonst -1. Verglichen werden die helleren Werte, damit Schrift nicht stört.
     private func polarity(_ quad: Quad, distance: CGFloat) -> Float {
         let outline = quad.outline(steps: 24).map { CGPoint(x: $0.x * CGFloat(width), y: $0.y * CGFloat(height)) }
@@ -142,5 +156,36 @@ struct EdgeBitmap: Sendable {
         guard abs(cross) > 0.15 else { return nil }
         let t = ((b.0.x - a.0.x) * s.y - (b.0.y - a.0.y) * s.x) / cross
         return CGPoint(x: a.0.x + t * r.x, y: a.0.y + t * r.y)
+    }
+}
+
+private extension Quad {
+    /// Ersetzt das Stück einer Seite vor einer Ecke durch die gerade Verlängerung des Rests. `atEnd`: die Seite, die an der Ecke endet.
+    func extended(_ corner: Int, atEnd: Bool, share: CGFloat) -> Quad? {
+        let steps = 32, projection = Projection(corners), side = atEnd ? (corner + 3) % 4 : corner, neighbour = atEnd ? corner : (corner + 3) % 4
+        func point(_ side: Int, _ t: CGFloat) -> CGPoint {
+            switch side { case 0: map(t, 0, projection); case 1: map(1, t, projection); case 2: map(1 - t, 1, projection); default: map(0, 1 - t, projection) }
+        }
+        /// `distance` zählt von der Ecke weg.
+        func away(_ side: Int, _ distance: CGFloat) -> CGPoint { point(side, side == corner ? distance : 1 - distance) }
+        let a = away(side, share + 0.3), b = away(side, share), c = away(neighbour, 0.35), d = away(neighbour, 0.1)
+        let r = CGPoint(x: b.x - a.x, y: b.y - a.y), s = CGPoint(x: d.x - c.x, y: d.y - c.y), cross = r.x * s.y - r.y * s.x
+        guard abs(cross) > 0.0001 else { return nil }
+        let t = ((c.x - a.x) * s.y - (c.y - a.y) * s.x) / cross, hit = CGPoint(x: a.x + t * r.x, y: a.y + t * r.y)
+        guard t > 1, (0...1).contains(hit.x), (0...1).contains(hit.y), hypot(hit.x - corners[corner].x, hit.y - corners[corner].y) < 0.12 else { return nil }
+        var result = Quad(corners: corners)
+        result.corners[corner] = hit
+        guard result.isConvex else { return nil }
+        let sides = (0..<4).map { index -> [CGPoint] in
+            var points = (0...steps).map { point(index, CGFloat($0) / CGFloat(steps)) }
+            if index == corner || index == (corner + 3) % 4 {
+                let cut = index == side ? share : 0.1
+                points = points.indices.compactMap { let t = CGFloat($0) / CGFloat(steps); return (index == corner ? t : 1 - t) >= cut ? points[$0] : nil }
+                if index == corner { points.insert(hit, at: 0) } else { points.append(hit) }
+            }
+            return points
+        }
+        result.bends = PageOutline.bends(for: result, sides: sides)
+        return result
     }
 }

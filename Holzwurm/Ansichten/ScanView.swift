@@ -12,11 +12,14 @@ struct ScanView: View {
     var done: (() -> Void)?
     @Environment(AppSettings.self) private var settings
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.toolbarVerticalEdge) private var toolbarEdge
 
     @State private var picksPhotos = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var isImporting = false
 
+    /// Steht die Systemleiste senkrecht am Rand, liegen Zurück, Fotoimport und Einstellungen dort. Neben der Prüfung gehört die Leiste der Prüfung.
+    private var usesToolbar: Bool { toolbarEdge != nil && done != nil }
     private var runs: Bool { isActive && !picksPhotos && !isImporting && scenePhase != .background }
 
     var body: some View {
@@ -30,9 +33,11 @@ struct ScanView: View {
                         Picker("Blitz", selection: $settings.flash) { ForEach(FlashSetting.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) } }.pickerStyle(.inline)
                     } label: { GlassIcon(symbol: settings.flash.symbol) }.buttonStyle(.plain).accessibilityLabel("Blitz").accessibilityValue(Text(settings.flash.title))
                     Spacer()
-                    GlassButton(title: "Fotos importieren", symbol: "photo.on.rectangle") { picksPhotos = true }
-                        .opacity(isImporting ? 0 : 1).overlay { if isImporting { ProgressView() } }.disabled(isImporting)
-                    if let openSettings { GlassButton(title: "Einstellungen", symbol: "slider.horizontal.3", action: openSettings) }
+                    if !usesToolbar {
+                        GlassButton(title: "Fotos importieren", symbol: "photo.on.rectangle") { picksPhotos = true }
+                            .opacity(isImporting ? 0 : 1).overlay { if isImporting { ProgressView() } }.disabled(isImporting)
+                        if let openSettings { GlassButton(title: "Einstellungen", symbol: "slider.horizontal.3", action: openSettings) }
+                    }
                 }
                 Spacer()
                 HStack(spacing: 10) {
@@ -51,6 +56,9 @@ struct ScanView: View {
             .padding(.horizontal, 22).padding(.vertical, 8)
         }
         .environment(\.colorScheme, .dark)
+        .toolbar { toolbarButtons }
+        .toolbarColorScheme(done == nil ? nil : .dark, for: .navigationBar)
+        .toolbar(done == nil || usesToolbar ? .automatic : .hidden, for: .navigationBar)
         .sensoryFeedback(.impact, trigger: camera.captureCount)
         .onAppear { camera.onPhoto = { session.add($0) }; apply() }
         .onDisappear { camera.stop() }
@@ -59,6 +67,18 @@ struct ScanView: View {
         .photosPicker(isPresented: $picksPhotos, selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
         .onChange(of: picked) { if !picked.isEmpty { importPhotos() } }
         .task(id: runs) { if runs { await camera.start() } else { camera.stop() } }
+    }
+
+    @ToolbarContentBuilder private var toolbarButtons: some ToolbarContent {
+        if usesToolbar {
+            if let openDocuments {
+                ToolbarItem(placement: .topBarLeading) { Button("Dokumente", systemImage: "chevron.backward", action: openDocuments).tint(.white) }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if isImporting { ProgressView() } else { Button("Fotos importieren", systemImage: "photo.on.rectangle") { picksPhotos = true }.tint(.white) }
+                if let openSettings { Button("Einstellungen", systemImage: "slider.horizontal.3", action: openSettings).tint(.white) }
+            }
+        }
     }
 
     /// Holt die gewählten Fotos, auch aus iCloud, und geht danach gleich zum Prüfen.

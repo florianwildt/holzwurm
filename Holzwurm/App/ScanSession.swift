@@ -38,6 +38,8 @@ import UIKit
 /// Der laufende Scan: sammelt Seiten, optimiert sie im Hintergrund, liest Text und schlägt Name und Ziel vor.
 @MainActor @Observable final class ScanSession {
     private(set) var pages: [ScanPage] = []
+    /// Seiten aus einem früheren Start, über die der Nutzer noch nicht entschieden hat.
+    private(set) var restored: Set<UUID> = []
     var currentID: UUID?
     private(set) var details = DocumentDetails()
     private(set) var detailsAreReady = false
@@ -46,8 +48,12 @@ import UIKit
     var name = ""
     var problem: String?
     /// Gesetzt, wenn ein bereits gesichertes Dokument bearbeitet wird.
-    let entry: DocumentEntry?
+    @ObservationIgnored private(set) var entry: DocumentEntry?
 
+    /// Seiten beim Öffnen des gesicherten Dokuments; nil, solange sie laden.
+    @ObservationIgnored private var loadedPages: [PageState]?
+    /// Gesichert, verworfen oder verlassen: Danach wird nichts mehr automatisch gesichert.
+    @ObservationIgnored private var isClosed = false
     @ObservationIgnored private var customName = false
     @ObservationIgnored private var customType = false
     @ObservationIgnored private var customIssuer = false
@@ -60,15 +66,19 @@ import UIKit
     let settings: AppSettings
     let library: Library
 
+    private struct PageState: Equatable { var id: UUID; var recipe: PageRecipe }
     private struct Record: Codable { var id: UUID; var recipe: PageRecipe; var cornersAreManual, turnsAreManual: Bool; var detected: Quad? }
 
-    init(settings: AppSettings, library: Library, editing entry: DocumentEntry? = nil) {
+    init(settings: AppSettings, library: Library, editing entry: DocumentEntry? = nil, page: Int = 1) {
         self.settings = settings; self.library = library; self.entry = entry
         folder = entry == nil ? URL.applicationSupportDirectory.appendingPathComponent("Scan", isDirectory: true)
             : FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if entry == nil { restore() } else { loadEntry() }
+        if entry == nil { restore() } else { loadEntry(page) }
     }
+
+    /// Der Editor kann jederzeit über „Zurück“ verlassen werden; die Arbeitskopien gehen mit ihm.
+    deinit { if entry != nil { try? FileManager.default.removeItem(at: folder) } }
 
     var isReady: Bool { !pages.isEmpty && detailsAreReady && !pages.contains { $0.needsWork(settings.compression) } }
     var byteCount: Int? { isReady ? pages.reduce(0) { $0 + ($1.finished?.jpeg.count ?? 0) } : nil }
@@ -122,7 +132,11 @@ import UIKit
     }
 
     func setColor(_ ids: Set<UUID>, _ color: PageColor) {
-        for page in pages where ids.contains(page.id) { page.recipe.color = color }
+        for page in pages where ids.contains(page.id) && page.recipe.color != color {
+            page.recipe.color = color
+            // Schwarz-Weiß ist sofort sichtbar; Farbe kommt aus dem Original im Hintergrund zurück.
+            if color == .blackWhite, let image = page.preview?.cgImage { page.preview = UIImage(cgImage: ImageTools.grayscale(image)) }
+        }
         changed()
     }
 
@@ -144,6 +158,7 @@ import UIKit
 
     /// Entfernt die Arbeitskopien eines bearbeiteten Dokuments.
     func close() {
+        isClosed = true
         worker?.cancel()
         if entry != nil { try? FileManager.default.removeItem(at: folder) }
     }
@@ -173,7 +188,7 @@ import UIKit
         let url = page.original, recipe = page.recipe, manual = page.cornersAreManual
         let result = await Self.quickLook(url, recipe, detects: !manual)
         guard let result else { page.isUnreadable = true; problem = String(localized: "Eine Seite ist nicht lesbar und wird nicht mitgesichert."); return }
-        if !page.cornersAreManual, page.recipe == recipe { page.recipe = result.recipe; page.detected = result.recipe.quad; page.cornersAreChecked = true }
+        if !page.cornersAreManual, page.recipe == recipe { page.recipe = result.recipe; page.detected = result.recipe.quad }
         page.preview = result.preview
     }
 
@@ -195,7 +210,8 @@ import UIKit
     nonisolated private static func quickLook(_ url: URL, _ recipe: PageRecipe, detects: Bool) async -> (recipe: PageRecipe, preview: UIImage)? {
         guard let image = ImageTools.load(url, maxDimension: 1600) else { return nil }
         var recipe = recipe
-        if detects, let quad = await CornerDetector.thorough(image) { recipe.quad = quad }
+        // Genauer prüft die Ecken gleich danach `fullPass`, während schon die nächste Seite aufgenommen wird.
+        if detects, let quad = await CornerDetector.thorough(image, checksCorners: false) { recipe.quad = quad }
         return (recipe, UIImage(cgImage: PageProcessor.render(image, recipe)))
     }
 
@@ -235,7 +251,6 @@ import UIKit
         if customType { found.type = details.type; found.typeIsSure = true }
         if customIssuer { found.issuer = details.issuer; found.issuerIsSure = true }
         details = found
-        if let entry, !customName, name.isEmpty { name = entry.name; customName = true; favoriteID = entry.favoriteID; customFavorite = true }
         updateSuggestions()
         detailsAreReady = true
     }
@@ -282,6 +297,26 @@ import UIKit
         return true
     }
 
+    /// Sichert Änderungen an einem gesicherten Dokument im Hintergrund, wenn der Editor verlassen wird.
+    func saveOnLeaving() {
+        guard let entry, !isClosed, !isSaving else { return }
+        isClosed = true
+        let states = pages.map { PageState(id: $0.id, recipe: $0.recipe) }
+        // Ohne Seiten bleibt das Dokument, wie es war.
+        if loadedPages != nil, states.isEmpty { return }
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { name = entry.name }
+        let changesPages = loadedPages.map { $0 != states } ?? false
+        guard changesPages || name != entry.name || details.type != entry.type || details.issuer != entry.issuer || favoriteID != entry.favoriteID else { return }
+        library.saveInBackground(entry.id) { [self] in
+            // Nur neue Angaben: Das PDF bleibt unverändert.
+            guard changesPages else { await library.updateDetails(of: entry, name: name, details: details, favoriteID: favoriteID); return }
+            while !isReady, !pages.contains(where: \.isUnreadable) { work(); await worker?.value }
+            // Eine unlesbare Seite darf nicht unbemerkt aus dem Dokument verschwinden.
+            guard !pages.contains(where: \.isUnreadable) else { library.problem = String(localized: "Das PDF konnte nicht erstellt werden."); return }
+            if await !save() { library.problem = problem }
+        }
+    }
+
     /// Das Dokument ist schon sicher; fehlt ein Original, wird das gemeldet, aber nichts zurückgenommen.
     private func keepOriginals(of done: [ScanPage], scan: Data, for saved: DocumentEntry) {
         let record = OriginalsRecord(pages: done.map { OriginalsRecord.Page(recipe: $0.recipe, detected: $0.detected, cornersAreManual: $0.cornersAreManual, turnsAreManual: $0.turnsAreManual) }, scan: Originals.checksum(scan))
@@ -309,16 +344,39 @@ import UIKit
             return page
         }
         currentID = pages.last?.id
+        restored = Set(pages.map(\.id))
         if !pages.isEmpty { work() }
     }
 
-    private func loadEntry() {
-        guard let entry else { return }
+    private func apply(_ entry: DocumentEntry) {
+        name = entry.name; favoriteID = entry.favoriteID
+        customName = true; customFavorite = true
+        details = DocumentDetails(type: customType ? details.type : entry.type, issuer: customIssuer ? details.issuer : entry.issuer, date: entry.date, typeIsSure: true, issuerIsSure: true)
+    }
+
+    func keepRestored() { restored = [] }
+
+    /// Verwirft nur den alten Scan; inzwischen über das Teilen-Menü eingetroffene Seiten bleiben.
+    func discardRestored() {
+        let old = restored
+        restored = []
+        remove(old)
+    }
+
+    private func loadEntry(_ number: Int) {
+        guard let opened = entry else { return }
+        apply(opened)
         let folder = folder
         Task {
+            // Läuft noch das Sichern vom letzten Bearbeiten, zählt erst der neue Stand.
+            if let saving = library.backgroundSave(opened.id) {
+                await saving.value
+                if let current = library.entries.first(where: { $0.id == opened.id }) { entry = current; apply(current) }
+            }
+            guard !isClosed, let entry else { return }
             let files = await Task.detached(priority: .userInitiated) { () -> [(url: URL, isStored: Bool, number: Int)] in
                 guard let document = PDFDocument(url: entry.url) else { return [] }
-                return (0..<document.pageCount).compactMap { number in
+                let files = (0..<document.pageCount).compactMap { number -> (url: URL, isStored: Bool, number: Int)? in
                     let url = folder.appendingPathComponent("\(number).jpg")
                     guard let page = document.page(at: number) else { return nil }
                     if let data = PDFImages.storedJPEG(of: page), (try? data.write(to: url)) != nil { return (url, true, number) }
@@ -326,6 +384,8 @@ import UIKit
                           (try? data.write(to: url)) != nil else { return nil }
                     return (url, false, number)
                 }
+                // Fehlende Seiten gingen beim Sichern verloren.
+                return files.count == document.pageCount ? files : []
             }.value
             guard !files.isEmpty else { problem = String(localized: "Das Dokument konnte nicht geöffnet werden."); return }
             pages = files.map { file in
@@ -333,7 +393,8 @@ import UIKit
                 page.isStored = file.isStored; page.storedNumber = file.number
                 return page
             }
-            currentID = pages.first?.id
+            loadedPages = pages.map { PageState(id: $0.id, recipe: $0.recipe) }
+            currentID = pages[min(max(number, 1), pages.count) - 1].id
             work()
         }
     }

@@ -9,9 +9,9 @@ enum PageColor: String, Codable, CaseIterable, Sendable { case color, blackWhite
 
 /// Stärke der Komprimierung: Pixel an der langen Kante und JPEG-Qualität.
 enum Compression: Int, Codable, CaseIterable, Sendable {
-    case small, balanced, sharp, maximum
-    var maxDimension: CGFloat { [1500, 1900, 2500, 3400][rawValue] }
-    var quality: CGFloat { [0.28, 0.4, 0.55, 0.75][rawValue] }
+    case small, balanced, sharp
+    var maxDimension: CGFloat { [1500, 1900, 2500][rawValue] }
+    var quality: CGFloat { [0.28, 0.4, 0.55][rawValue] }
 }
 
 enum ImageTools {

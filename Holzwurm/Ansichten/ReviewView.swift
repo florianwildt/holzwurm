@@ -11,6 +11,7 @@ struct ReviewView: View {
     let didSave: () -> Void
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.toolbarVerticalEdge) private var toolbarEdge
     @State private var isMinimized = false
     @State private var drag: CGFloat = 0
     @State private var croppedPage: ScanPage?
@@ -20,6 +21,7 @@ struct ReviewView: View {
 
     var body: some View {
         content
+        .toolbar { toolbarTools }
         .background(Color.page.ignoresSafeArea())
         .fullScreenCover(item: $croppedPage) { CropView(session: session, page: $0) }
         .fullScreenCover(isPresented: $selects) { SelectionView(session: session) }
@@ -40,7 +42,8 @@ struct ReviewView: View {
             ArrangementView {
                 pages(showsHandle: false).padding(.bottom, 14)
             } secondary: {
-                SaveCard(session: session, isBusy: $isBusy, minimize: nil, save: save).padding(.top, 14).frame(maxHeight: .infinity, alignment: .bottom)
+                SaveCard(session: session, isBusy: $isBusy, asksForDeletion: $asksForDeletion, minimize: nil, save: save).padding(.top, 14).frame(maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(.container, edges: usesToolbar ? .trailing : [])
             }
             .arrangementViewStyle(.split.axes([.horizontal, .vertical]))
         } else {
@@ -49,12 +52,14 @@ struct ReviewView: View {
             layout {
                 pages(showsHandle: isMinimized && !sideBySide)
                 if !isMinimized || sideBySide {
-                    SaveCard(session: session, isBusy: $isBusy, minimize: sideBySide ? nil : { minimize() }, save: save)
+                    SaveCard(session: session, isBusy: $isBusy, asksForDeletion: $asksForDeletion, minimize: sideBySide ? nil : { minimize() }, save: save)
                         .offset(y: drag)
                         .gesture(DragGesture(minimumDistance: 12).onChanged { if !sideBySide { drag = max($0.translation.height, 0) } }.onEnded { value in
                             if !sideBySide, value.translation.height > 60 || value.predictedEndTranslation.height > 160 { minimize() } else { withAnimation(.snappy) { drag = 0 } }
                         })
                         .transition(.move(edge: .bottom))
+                        // Aufgeklappt liegt links die Dokumentenliste im Sicherheitsbereich.
+                        .ignoresSafeArea(.container, edges: !usesToolbar || sideBySide ? [] : sizeClass == .regular ? .trailing : .horizontal)
                 }
             }
         }
@@ -62,15 +67,39 @@ struct ReviewView: View {
 
     private func pages(showsHandle: Bool) -> some View {
         VStack(spacing: 14) {
-            carousel
-            ZStack {
-                Text("Seite \(session.currentIndex + 1) von \(session.pages.count)").font(.footnote.weight(.medium)).foregroundStyle(.secondary).monospacedDigit()
-                HStack { Spacer(); Button("Auswählen") { selects = true }.font(.subheadline.weight(.medium)) }
-            }.padding(.horizontal, 22)
-            tools
-            if showsHandle {
-                Button { open() } label: { Handle().frame(maxWidth: .infinity, minHeight: 24).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Angaben einblenden")
+            carousel.overlay(alignment: .topTrailing) {
+                if usesToolbar { GlassButton(title: "Weitere Seite", symbol: "plus.viewfinder", action: addPage).padding(8).disabled(session.pages.isEmpty) }
             }
+            .overlay { if session.pages.isEmpty { ProgressView() } }
+            VStack(spacing: 14) {
+                pageCount
+                if !usesToolbar { tools }
+                if showsHandle {
+                    Button { open() } label: { Handle().frame(maxWidth: .infinity, minHeight: 24).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Angaben einblenden")
+                }
+            }
+            .contentShape(.rect)
+            // Gilt für den ganzen Bereich, denn auf dem iPhone Duo stehen die Werkzeuge in der Systemleiste.
+            .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { if isMinimized, $0.translation.height < -30 || $0.predictedEndTranslation.height < -100 { open() } })
+        }
+    }
+
+    /// Ab zwei Seiten öffnet die Seitenzahl die Übersicht zum Auswählen.
+    @ViewBuilder private var pageCount: some View {
+        let count = Text("Seite \(session.currentIndex + 1) von \(session.pages.count)").font(.footnote.weight(.medium)).foregroundStyle(.secondary).monospacedDigit()
+        if session.pages.count > 1 {
+            Button { selects = true } label: {
+                HStack(spacing: 8) {
+                    count
+                    Image(systemName: "square.grid.2x2").font(.subheadline.weight(.medium)).foregroundStyle(.tint)
+                }
+                .padding(.horizontal, 16).frame(minHeight: 34)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .contentShape(Rectangle().inset(by: -5))
+            }
+            .buttonStyle(.plain).accessibilityHint("Auswählen")
+        } else {
+            count.opacity(session.pages.isEmpty ? 0 : 1).frame(minHeight: 34)
         }
     }
 
@@ -80,7 +109,8 @@ struct ReviewView: View {
 
     private var carousel: some View {
         GeometryReader { proxy in
-            let height = max(proxy.size.height - 24, 1), width = max(min(proxy.size.width * (isMinimized ? 0.9 : 0.72), height * 0.707), 1)
+            // Die Seite füllt den freien Bereich, ohne beschnitten zu werden; der Rand lässt Platz für den Schatten.
+            let height = max(proxy.size.height - 12, 1), width = max(proxy.size.width - 24, 1)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 18) {
                     ForEach(session.pages) { page in
@@ -99,28 +129,55 @@ struct ReviewView: View {
     }
 
     private var tools: some View {
-        HStack {
-            ToolButton(title: "Zuschneiden", symbol: "crop") { croppedPage = session.pages.first { $0.id == session.currentID } }
-            ToolButton(title: "Drehen", symbol: "rotate.right") { if let id = session.currentID { session.rotate([id], by: 1) } }
-            ToolButton(title: "Weitere Seite", symbol: "plus.viewfinder", action: addPage)
-            ToolButton(title: "Löschen", symbol: "trash") { asksForDeletion = true }
-                .confirmationDialog("Seite löschen?", isPresented: $asksForDeletion, titleVisibility: .visible) {
-                    Button("Löschen", role: .destructive) { if let id = session.currentID { withAnimation { session.remove([id]) } } }
-                }
+        HStack { toolButtons }.disabled(session.pages.isEmpty)
+            .padding(.horizontal, 12)
+    }
+
+    @ViewBuilder private var toolButtons: some View {
+        ToolButton(title: "Zuschneiden", symbol: "crop", action: crop)
+        ToolButton(title: "Drehen", symbol: "rotate.right", action: rotate)
+        ColorTool(selection: currentPage?.recipe.color, choose: setColor)
+        ToolButton(title: "Weitere Seite", symbol: "plus.viewfinder", action: addPage)
+    }
+
+    /// Steht die Systemleiste senkrecht am Rand, liegen die Werkzeuge dort.
+    @ToolbarContentBuilder private var toolbarTools: some ToolbarContent {
+        if usesToolbar { ReviewTools(isEnabled: !session.pages.isEmpty, color: currentPage?.recipe.color, crop: crop, rotate: rotate, setColor: setColor) }
+    }
+
+    private var usesToolbar: Bool { toolbarEdge != nil }
+    private var currentPage: ScanPage? { session.pages.first { $0.id == session.currentID } }
+    private func crop() { croppedPage = currentPage }
+    private func rotate() { if let id = session.currentID { session.rotate([id], by: 1) } }
+    private func setColor(_ color: PageColor) { if let id = session.currentID { session.setColor([id], color) } }
+}
+
+struct ReviewTools: ToolbarContent {
+    var isEnabled = true
+    var color: PageColor?
+    var crop: () -> Void = {}
+    var rotate: () -> Void = {}
+    var setColor: (PageColor) -> Void = { _ in }
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("Zuschneiden", systemImage: "crop", action: crop).disabled(!isEnabled)
+            Button("Drehen", systemImage: "rotate.right", action: rotate).disabled(!isEnabled)
+            ColorTool(selection: color, isInToolbar: true, choose: setColor).disabled(!isEnabled)
         }
-        .padding(.horizontal, 12)
-        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if isMinimized, $0.translation.height < -30 { open() } })
     }
 }
 
 private struct SaveCard: View {
     @Bindable var session: ScanSession
     @Binding var isBusy: Bool
+    @Binding var asksForDeletion: Bool
     /// Fehlt, wenn die Karte neben den Seiten steht.
     let minimize: (() -> Void)?
     let save: () -> Void
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
+    @Environment(\.toolbarVerticalEdge) private var toolbarEdge
     @FocusState private var editsName: Bool
     @State private var showsNameField = false
     @State private var editsIssuer = false
@@ -128,7 +185,8 @@ private struct SaveCard: View {
     @State private var picksFolder = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        // Unter der senkrechten Systemleiste rückt die Karte enger zusammen, damit beide Platz haben.
+        VStack(alignment: .leading, spacing: toolbarEdge == nil ? 14 : 8) {
             if let minimize { Button(action: minimize) { Handle().frame(maxWidth: .infinity, minHeight: 16).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Angaben ausblenden") }
             name
             Divider()
@@ -138,6 +196,7 @@ private struct SaveCard: View {
             HStack(spacing: 12) {
                 share
                 PrimaryButton(title: "Sichern", isWorking: session.isSaving, action: save).disabled(!session.isReady || session.isSaving)
+                delete
             }
         }
         .padding(.horizontal, 22).padding(.top, minimize == nil ? 22 : 6).padding(.bottom, 10)
@@ -152,6 +211,18 @@ private struct SaveCard: View {
         }
         .onChange(of: editsIssuer || picksFolder || showsNameField) { isBusy = editsIssuer || picksFolder || showsNameField }
         .onChange(of: editsName) { if !editsName { showsNameField = false } }
+    }
+
+    /// Löscht die gerade gezeigte Seite.
+    private var delete: some View {
+        Button { asksForDeletion = true } label: {
+            Image(systemName: "trash").font(.system(size: 18, weight: .medium)).foregroundStyle(.white).frame(width: 46, height: 46)
+                .background(GradientButtonStyle.pink, in: .circle).contentShape(.circle)
+        }
+        .buttonStyle(.plain).disabled(session.isSaving || session.pages.isEmpty).accessibilityLabel("Löschen")
+        .confirmationDialog("Seite löschen?", isPresented: $asksForDeletion, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) { if let id = session.currentID { withAnimation { session.remove([id]) } } }
+        }
     }
 
     @ViewBuilder private var share: some View {
@@ -211,7 +282,7 @@ private struct SaveCard: View {
                 Label(defaultTarget, systemImage: settings.usesCloud ? "icloud" : "iphone").tag(UUID?.none)
                 ForEach(library.favorites) { Label($0.name, systemImage: "folder").tag(Optional($0.id)) }
             }.pickerStyle(.inline)
-            Button("Ordner hinzufügen", systemImage: "plus") { picksFolder = true }
+            Button("Favorit hinzufügen", systemImage: "plus") { picksFolder = true }
         } label: {
             HStack {
                 let favorite = library.favorite(session.favoriteID)

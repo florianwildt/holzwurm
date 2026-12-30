@@ -1,9 +1,11 @@
-import PDFKit
 import SwiftUI
 
 struct DocumentsView: View {
     let camera: Camera
-    @State var selection: UUID?
+    @State var selection: Set<UUID>
+    /// Öffnet gleich mit aktivem Suchfeld.
+    var searches = false
+    @FocusState private var searchIsFocused: Bool
     /// Meldet ein geöffnetes Dokument in Bearbeitung, damit geteilte Dateien es nicht schließen.
     @Binding var isEditing: Bool
     @Environment(Library.self) private var library
@@ -15,10 +17,18 @@ struct DocumentsView: View {
     @State private var renamed: DocumentEntry?
     @State private var newName = ""
     @State private var deleted: DocumentEntry?
-    @State private var edited: DocumentEntry?
+    @State private var editMode = EditMode.inactive
+    /// Bleibt während des Auswählens neben der Liste offen.
+    @State private var opened: UUID?
+    @State private var showsSettings = false
+    /// Das geöffnete Dokument in Bearbeitung.
+    @State private var editor: ScanSession?
+    @Environment(AppSettings.self) private var settings
 
     private struct Search: Equatable { var query: String; var entries: [DocumentEntry] }
     private var words: [String] { TextSearch.words(query) }
+    private var selects: Bool { editMode.isEditing }
+    private var shared: [URL] { selects ? library.entries.filter { selection.contains($0.id) }.map(\.url) : [] }
 
     var body: some View {
         NavigationSplitView {
@@ -37,12 +47,24 @@ struct DocumentsView: View {
             .overlay {
                 if resultsAreReady, results.isEmpty { if words.isEmpty { ContentUnavailableView("Keine Dokumente", systemImage: "doc.text") } else { ContentUnavailableView.search(text: query) } }
             }
-            .navigationTitle("Dokumente")
-            .searchable(text: $query, prompt: "Name oder Inhalt")
-            .toolbar { ToolbarItem(placement: .primaryAction) { Button("Scannen", systemImage: "viewfinder") { dismiss() } } }
+            .environment(\.editMode, $editMode)
+            .navigationTitle(selects ? "\(selection.count) ausgewählt" : "Dokumente")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name oder Inhalt")
+            .searchFocused($searchIsFocused)
+            .task {
+                // Das Suchfeld nimmt den Fokus erst nach dem Einblenden an.
+                guard searches else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                searchIsFocused = true
+            }
+            .toolbar {
+                DocumentTools(selects: selects, canSelect: !results.isEmpty, shared: shared, toggle: toggleSelecting) { showsSettings = true }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) { Button("Scannen", systemImage: "camera") { editor?.saveOnLeaving(); dismiss() } }
+            }
             .navigationSplitViewColumnWidth(min: 260, ideal: 340, max: 480)
         } detail: {
-            if let entry = library.entries.first(where: { $0.id == selection }) { detail(entry) } else { Color.page.ignoresSafeArea() }
+            detail
         }
         .task(id: Search(query: query, entries: library.entries)) {
             // Beim Tippen kurz warten, damit nur der letzte Stand sucht.
@@ -55,38 +77,97 @@ struct DocumentsView: View {
         .alert("Umbenennen", isPresented: Binding { renamed != nil } set: { if !$0 { renamed = nil } }, presenting: renamed) { entry in
             TextField("Dateiname", text: $newName)
             Button("Abbrechen", role: .cancel) {}
-            Button("Umbenennen") { let name = newName; Task { await library.rename(entry, to: name) } }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button("Umbenennen") { let name = newName; closeEditor(entry.id); Task { await library.rename(entry, to: name) } }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .alert("Dokument löschen?", isPresented: Binding { deleted != nil } set: { if !$0 { deleted = nil } }, presenting: deleted) { entry in
             Button("Abbrechen", role: .cancel) {}
-            Button("Löschen", role: .destructive) { if selection == entry.id { selection = nil }; Task { await library.delete(entry) } }
+            Button("Löschen", role: .destructive) { if openID == entry.id { editor?.close() }; closeEditor(entry.id); Task { await library.delete(entry) } }
         } message: { Text($0.name) }
-        .onChange(of: edited != nil) { isEditing = edited != nil }
-        .fullScreenCover(item: $edited) { EditView(entry: $0, camera: camera) }
-        .problemAlert(Binding { edited == nil ? library.problem : nil } set: { library.problem = $0 })
+        .onChange(of: openID, initial: true) {
+            isEditing = openID != nil
+            editor?.saveOnLeaving()
+            editor = library.entries.first { $0.id == openID }.map { entry in
+                ScanSession(settings: settings, library: library, editing: entry, page: results.first { $0.id == entry.id }?.hit?.page ?? 1)
+            }
+        }
+        .sheet(isPresented: $showsSettings) { SettingsView() }
+        .problemAlert(Binding { !showsSettings ? library.problem : nil } set: { library.problem = $0 })
+    }
+
+    private func toggleSelecting() {
+        withAnimation {
+            if selects { editMode = .inactive; selection = opened.map { [$0] } ?? [] } else { opened = selection.first; selection = []; editMode = .active }
+        }
     }
 
     @ViewBuilder private func actions(_ entry: DocumentEntry) -> some View {
         ShareLink(item: entry.url) { Label("Teilen", systemImage: "square.and.arrow.up") }
-        Button("Bearbeiten", systemImage: "crop") { edited = entry }
         Button("Umbenennen", systemImage: "pencil") { newName = entry.name; renamed = entry }
         Button("Löschen", systemImage: "trash", role: .destructive) { deleted = entry }
     }
 
-    private func detail(_ entry: DocumentEntry) -> some View {
-        PDFViewer(url: entry.url, words: words).id("\(entry.id)-\(entry.byteCount)-\(entry.fileName)")
-            .ignoresSafeArea(edges: .bottom).background(Color.page.ignoresSafeArea())
-            .navigationTitle(entry.title).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    ShareLink(item: entry.url) { Label("Teilen", systemImage: "square.and.arrow.up") }
-                    Button("Bearbeiten", systemImage: "crop") { edited = entry }
-                }
-                ToolbarItemGroup(placement: .secondaryAction) {
-                    Button("Umbenennen", systemImage: "pencil") { newName = entry.name; renamed = entry }
-                    Button("Löschen", systemImage: "trash", role: .destructive) { deleted = entry }
+    private var openID: UUID? { selects ? opened : selection.first }
+
+    /// Sichert Änderungen gleich hier, damit ein folgendes Umbenennen darauf wartet.
+    private func closeEditor(_ id: UUID) {
+        if openID == id { editor?.saveOnLeaving() }
+        selection.remove(id)
+        if opened == id { opened = nil }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let editor, let id = editor.entry?.id, id == openID, library.entries.contains(where: { $0.id == id }) {
+            EditView(session: editor, camera: camera) { closeEditor(id) }.id(ObjectIdentifier(editor))
+        } else { EmptyEditor() }
+    }
+}
+
+/// Auswählen, Teilen und Einstellungen; auf dem iPhone Duo stehen sie am rechten Rand.
+struct DocumentTools: ToolbarContent {
+    let selects: Bool
+    let canSelect: Bool
+    let shared: [URL]
+    let toggle: () -> Void
+    let openSettings: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button(selects ? "Fertig" : "Auswählen", systemImage: selects ? "checkmark" : "checkmark.circle", action: toggle).disabled(!selects && !canSelect)
+            ShareLink(items: shared) { Label("Teilen", systemImage: "square.and.arrow.up") }.disabled(shared.isEmpty)
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) { Button("Einstellungen", systemImage: "slider.horizontal.3", action: openSettings) }
+    }
+}
+
+/// Aufgeklappt neben der Kamera: die neuesten Dokumente.
+struct RecentDocuments: View {
+    let open: (UUID) -> Void
+    let search: () -> Void
+    let openSettings: () -> Void
+    @Environment(Library.self) private var library
+    @State private var selection: Set<UUID> = []
+    @State private var editMode = EditMode.inactive
+
+    private var selects: Bool { editMode.isEditing }
+
+    var body: some View {
+        List(selection: Binding { selection } set: { if selects { selection = $0 } else if let id = $0.first { open(id) } }) {
+            if !library.entries.isEmpty {
+                Section(selects ? "\(selection.count) ausgewählt" : "Dokumente") {
+                    ForEach(library.entries.prefix(30)) { DocumentRow(result: SearchResult(entry: $0), words: []).tag($0.id) }
                 }
             }
+        }
+        .environment(\.editMode, $editMode)
+        .listStyle(.insetGrouped).safeAreaPadding(.leading).scrollContentBackground(.hidden)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { Button("Suchen", systemImage: "magnifyingglass", action: search) }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            DocumentTools(selects: selects, canSelect: !library.entries.isEmpty, shared: selects ? library.entries.filter { selection.contains($0.id) }.map(\.url) : [], toggle: {
+                withAnimation { selection = []; editMode = selects ? .inactive : .active }
+            }, openSettings: openSettings)
+        }
     }
 }
 
@@ -132,68 +213,68 @@ struct DocumentRow: View {
     }
 }
 
-private struct PDFViewer: UIViewRepresentable {
-    let url: URL
-    let words: [String]
-
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.backgroundColor = UIColor(Color.page)
-        view.autoScales = true
-        view.document = PDFDocument(url: url)
-        return view
+/// Ohne geöffnetes Dokument bleiben die Werkzeuge der senkrechten Leiste ausgegraut stehen.
+private struct EmptyEditor: View {
+    @Environment(\.toolbarVerticalEdge) private var toolbarEdge
+    var body: some View {
+        Color.page.ignoresSafeArea()
+            .toolbar { if toolbarEdge != nil { ReviewTools(isEnabled: false) } }
     }
-
-    func updateUIView(_ view: PDFView, context: Context) {
-        guard context.coordinator.words != words else { return }
-        context.coordinator.words = words
-        let hits = words.flatMap { view.document?.findString($0, withOptions: [.caseInsensitive, .diacriticInsensitive]) ?? [] }
-        for hit in hits { hit.color = UIColor.accent.withAlphaComponent(0.4) }
-        view.highlightedSelections = hits.isEmpty ? nil : hits
-        if let first = hits.first { DispatchQueue.main.async { view.go(to: first) } }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var words: [String] = [] }
 }
 
 /// Gesichertes Dokument nachbearbeiten: zuschneiden, drehen, ergänzen, umbenennen.
 private struct EditView: View {
+    let session: ScanSession
     let camera: Camera
-    @State private var session: ScanSession?
-    private let entry: DocumentEntry
-    @Environment(\.dismiss) private var dismiss
-    @Environment(Library.self) private var library
-    @Environment(AppSettings.self) private var settings
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    let close: () -> Void
     @State private var scans = false
+    /// Schließt den Editor, sobald die Kamera ausgeblendet ist.
+    @State private var isFinished = false
+    @State private var isBusy = false
+
+    var body: some View {
+        // Steht schon vor dem Laden der Seiten, damit beim Hineinschieben weder Inhalt noch Leisten wechseln.
+        ReviewView(session: session, isBusy: $isBusy, addPage: { scans = true }, didSave: finish)
+        .navigationBarTitleDisplayMode(.inline)
+        // Sonst hält die untere Leiste der Liste während des Übergangs Platz frei, und der Inhalt springt danach.
+        .toolbar(.hidden, for: .bottomBar)
+        // Sind alle Seiten gelöscht oder ist die Datei nicht lesbar, gibt es nichts zu bearbeiten.
+        .onChange(of: session.pages.isEmpty) { if session.pages.isEmpty { finish() } }
+        .fullScreenCover(isPresented: $scans, onDismiss: { if isFinished { close() } }) {
+            AddPagesView(session: session, camera: camera, done: { scans = false }, didSave: finish)
+        }
+        .problemAlert(Binding { scans ? nil : session.problem } set: { session.problem = $0; if session.pages.isEmpty { close() } })
+    }
+
+    private func finish() { if scans { isFinished = true; scans = false } else { close() } }
+}
+
+/// Seiten zu einem gesicherten Dokument aufnehmen. Aufgeklappt steht die Kamera neben der Prüfung, sonst füllt sie den Bildschirm.
+private struct AddPagesView: View {
+    let session: ScanSession
+    let camera: Camera
+    let done: () -> Void
+    let didSave: () -> Void
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var isBusy = false
     @State private var isWide = false
 
-    /// Aufgeklappt steht die Kamera links neben der Prüfung, sonst füllt sie den Bildschirm.
-    private var scansBeside: Bool { sizeClass == .regular && isWide }
-
-    init(entry: DocumentEntry, camera: Camera) { self.entry = entry; self.camera = camera }
-
     var body: some View {
-        NavigationStack {
-            Group {
-                if let session, !session.pages.isEmpty, scans, scansBeside {
+        Group {
+            if sizeClass == .regular, isWide, !session.pages.isEmpty {
+                NavigationStack {
                     ArrangementView {
                         ScanView(session: session, camera: camera, isActive: !isBusy, done: nil)
                     } secondary: {
-                        ReviewView(session: session, isBusy: $isBusy, addPage: camera.capture) { dismiss() }
+                        ReviewView(session: session, isBusy: $isBusy, addPage: camera.capture, didSave: didSave)
                     }
                     .arrangementViewStyle(.split.axes(.horizontal))
                     .background(Color.page.ignoresSafeArea())
-                } else if let session, !session.pages.isEmpty { ReviewView(session: session, isBusy: $isBusy, fillsScreen: true, addPage: { scans = true }) { dismiss() } }
-                else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.page) }
-            }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen", systemImage: "xmark") { session?.close(); dismiss() } } }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fertig", systemImage: "chevron.backward", action: done) } }
+                }
+            } else { NavigationStack { ScanView(session: session, camera: camera, isActive: true, done: done) } }
         }
-        .onAppear { if session == nil { session = ScanSession(settings: settings, library: library, editing: entry) } }
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
-        .fullScreenCover(isPresented: Binding { scans && !scansBeside } set: { if !$0, !scansBeside { scans = false } }) { if let session { ScanView(session: session, camera: camera, isActive: true, done: { scans = false }) } }
-        .problemAlert(Binding { session?.problem } set: { session?.problem = $0 })
+        .problemAlert(Binding { session.problem } set: { session.problem = $0 })
     }
 }
