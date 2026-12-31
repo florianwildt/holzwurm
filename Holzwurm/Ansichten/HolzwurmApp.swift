@@ -5,6 +5,7 @@ import SwiftUI
     @State private var library: Library
     @State private var session: ScanSession
     @State private var camera = Camera()
+    @State private var plus = PlusStore()
 
     init() {
         let settings = AppSettings(), library = Library(settings: settings)
@@ -16,7 +17,7 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             RootView(session: session, camera: camera, startScreen: settings.startScreen)
-                .environment(settings).environment(library)
+                .environment(settings).environment(library).environment(plus)
                 .tint(Color.accentColor)
         }
     }

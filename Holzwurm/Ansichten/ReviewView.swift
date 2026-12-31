@@ -253,6 +253,7 @@ private struct SaveCard: View {
     let minimize: (() -> Void)?
     let save: () -> Void
     @Environment(Library.self) private var library
+    @Environment(PlusStore.self) private var plus
     @Environment(AppSettings.self) private var settings
     @Environment(\.toolbarVerticalEdge) private var toolbarEdge
     @State private var editsName = false
@@ -260,6 +261,7 @@ private struct SaveCard: View {
     @State private var editsIssuer = false
     @State private var issuer = ""
     @State private var picksFolder = false
+    @State private var showsPlus = false
     @State private var stacksFields = false
 
     var body: some View {
@@ -292,7 +294,8 @@ private struct SaveCard: View {
         .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result, let favorite = library.addFavorite(folder) { session.setFavorite(favorite.id) }
         }
-        .onChange(of: editsIssuer || picksFolder || editsName) { isBusy = editsIssuer || picksFolder || editsName }
+        .sheet(isPresented: $showsPlus, onDismiss: { if plus.isUnlocked { picksFolder = true } }) { PlusView() }
+        .onChange(of: editsIssuer || picksFolder || editsName || showsPlus) { isBusy = editsIssuer || picksFolder || editsName || showsPlus }
     }
 
     /// Löscht die gerade gezeigte Seite.
@@ -377,7 +380,7 @@ private struct SaveCard: View {
                     Label(defaultTarget, systemImage: settings.usesCloud ? "icloud" : "iphone").tag(UUID?.none)
                     ForEach(library.favorites) { Label($0.name, systemImage: "folder").tag(Optional($0.id)) }
                 }.pickerStyle(.inline)
-                Button("Favorit hinzufügen", systemImage: "plus") { picksFolder = true }
+                Button("Favorit hinzufügen", systemImage: "plus") { if plus.allowsFavorite(after: library.favorites.count) { picksFolder = true } else { showsPlus = true } }
             } label: {
                 let favorite = library.favorite(session.favoriteID)
                 field(favorite?.name ?? defaultTarget, favorite != nil ? "folder.fill" : settings.usesCloud ? "icloud.fill" : "iphone", action: "chevron.up.chevron.down")

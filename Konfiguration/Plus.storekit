@@ -1,0 +1,21 @@
+{
+  "identifier" : "7A1C5E20",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : true,
+      "internalID" : "6A4F1B07",
+      "localizations" : [
+        { "description" : "Beliebig viele Favoriten", "displayName" : "Holzwurm Plus", "locale" : "de" },
+        { "description" : "Unlimited favorites", "displayName" : "Paperworm Plus", "locale" : "en_US" }
+      ],
+      "productID" : "de.holzwurm.scanner.plus",
+      "referenceName" : "Plus",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : { "_locale" : "de", "_storefront" : "DEU" },
+  "subscriptionGroups" : [],
+  "version" : { "major" : 4, "minor" : 0 }
+}

@@ -3,8 +3,12 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library
+    @Environment(PlusStore.self) private var plus
     @Environment(\.dismiss) private var dismiss
     @State private var picksFolder = false
+    @State private var showsPlus = false
+    /// Der Vergleich kam beim Hinzufügen eines Favoriten; nach dem Kauf geht es dort weiter.
+    @State private var wantsFavorite = false
     /// Größe einer Beispielseite mit den gewählten Einstellungen.
     @State private var sampleBytes: Int?
 
@@ -14,6 +18,7 @@ struct SettingsView: View {
         @Bindable var settings = settings
         NavigationStack {
             Form {
+                PlusSection { wantsFavorite = false; showsPlus = true }
                 Section("Beim Start öffnen") {
                     Picker("Beim Start öffnen", selection: $settings.startScreen) { ForEach(StartScreen.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
                 }
@@ -34,15 +39,20 @@ struct SettingsView: View {
                     ForEach(library.favorites) { favorite in
                         NavigationLink { FavoriteView(favorite: favorite) } label: { LabeledContent { Text(favorite.rule) } label: { Label(favorite.name, systemImage: "folder") } }
                     }.onDelete(perform: library.removeFavorites)
-                    Button("Favorit hinzufügen", systemImage: "plus") { picksFolder = true }
+                    let isFree = plus.allowsFavorite(after: library.favorites.count)
+                    HStack {
+                        Button("Favorit hinzufügen", systemImage: "plus") { if isFree { picksFolder = true } else { wantsFavorite = true; showsPlus = true } }
+                        if !isFree { Spacer(); PlusBadge() }
+                    }
                 }
                 Section { Link(destination: Website.privacy) { Label("Datenschutz", systemImage: "hand.raised") } }
             }
             .navigationTitle("Einstellungen")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig", systemImage: "checkmark") { dismiss() } } }
             .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { if case .success(let folder) = $0 { _ = library.addFavorite(folder) } }
+            .sheet(isPresented: $showsPlus, onDismiss: { if wantsFavorite, plus.isUnlocked { picksFolder = true } }) { PlusView() }
         }
-        .problemAlert(Binding { library.problem } set: { library.problem = $0 })
+        .problemAlert(Binding { showsPlus ? nil : library.problem ?? plus.problem } set: { _ in library.problem = nil; plus.problem = nil })
         .task(id: Key(compression: settings.compression, color: settings.color)) {
             let compression = settings.compression, color = settings.color
             let bytes = await Task.detached(priority: .userInitiated) { PageProcessor.finish(SamplePage.image, color: color, compression: compression, lines: [])?.jpeg.count }.value
