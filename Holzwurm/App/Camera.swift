@@ -12,7 +12,7 @@ import UIKit
     private(set) var progress = 0.0
     private(set) var captureCount = 0
     private(set) var isCapturing = false
-    var capturesAutomatically = true { didSet { if capturesAutomatically != oldValue { steady = 0; progress = 0; waitsForNextPage = false } } }
+    var capturesAutomatically = true { didSet { if capturesAutomatically != oldValue { shutter.reset(); progress = 0 } } }
     var flash = FlashSetting.auto
     @ObservationIgnored var onPhoto: ((Data) -> Void)?
     @ObservationIgnored var onQuad: ((Quad?) -> Void)?
@@ -31,13 +31,7 @@ import UIKit
 
     @ObservationIgnored private var tracker = QuadTracker()
 
-    // Automatik
-    @ObservationIgnored private var lastQuad: Quad?
-    @ObservationIgnored private var capturedQuad: Quad?
-    @ObservationIgnored private var steady = 0
-    @ObservationIgnored private var missing = 0
-    @ObservationIgnored private var waitsForNextPage = false
-    private let steadyFrames = 7
+    @ObservationIgnored private var shutter = AutoShutter()
 
     func start() async {
         wantsToRun = true
@@ -70,7 +64,7 @@ import UIKit
 
     func stop() {
         wantsToRun = false
-        steady = 0; progress = 0; lastQuad = nil; tracker = QuadTracker(); onQuad?(nil)
+        shutter.reset(); progress = 0; tracker = QuadTracker(); onQuad?(nil)
         let session = session
         queue.async { if session.isRunning { session.stopRunning() } }
     }
@@ -126,7 +120,6 @@ import UIKit
         #else
         guard session.isRunning, let connection = output.connection(with: .video) else { return }
         isCapturing = true
-        capturedQuad = lastQuad
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
         settings.maxPhotoDimensions = output.maxPhotoDimensions
         settings.photoQualityPrioritization = .balanced
@@ -141,8 +134,7 @@ import UIKit
 
     private func finishCapture(_ data: Data?) {
         isCapturing = false; photoReader = nil
-        steady = 0; progress = 0; missing = 0
-        waitsForNextPage = true
+        shutter.didCapture(); progress = 0
         guard let data else { return }
         captureCount += 1
         onPhoto?(data)
@@ -150,27 +142,13 @@ import UIKit
 
     private func receive(_ finding: CornerDetector.Finding?) {
         guard wantsToRun else { return }
-        let quad = finding.map { finding in lastQuad.map(finding.quad.aligned(to:)) ?? finding.quad }
         // Die Automatik urteilt nach dem unveränderten Fund, der Rahmen zeigt den beruhigten.
         onQuad?(tracker.update(finding.map { $0.fitted ?? $0.quad }))
-        defer { lastQuad = quad }
-        guard capturesAutomatically, !isCapturing else { return }
-        guard let quad, let finding else {
-            missing += 1
-            if missing >= 3 { waitsForNextPage = false }
-            steady = 0; progress = 0
-            return
-        }
-        missing = 0
-        if waitsForNextPage {
-            // Dieselbe Seite nicht noch einmal aufnehmen: erst wenn sie sich deutlich bewegt oder verschwindet.
-            if let capturedQuad, quad.aligned(to: capturedQuad).distance(to: capturedQuad) < 0.1 { return }
-            waitsForNextPage = false
-        }
-        let calm = lastQuad.map { quad.distance(to: $0) < 0.018 } ?? false
-        steady = calm && finding.confidence > 0.8 && quad.area > 0.08 && device?.isAdjustingFocus != true ? steady + 1 : 0
-        progress = min(Double(steady) / Double(steadyFrames), 1)
-        if steady >= steadyFrames { capture() }
+        guard !isCapturing else { return }
+        shutter.update(finding, isFocusing: device?.isAdjustingFocus == true)
+        guard capturesAutomatically else { return }
+        progress = shutter.progress
+        if progress >= 1 { capture() }
     }
 }
 

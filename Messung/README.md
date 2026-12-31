@@ -267,3 +267,23 @@ Auf fast allen Scans blieb ein schmaler Streifen Untergrund stehen. Eine kräfti
 | Lage des Schnitts zur Papierkante | 0,28 mm außerhalb | 0,15 mm innerhalb |
 
 Alle 450 Einzelblätter (1000–1149, 9000–9149, 70000–70149) bleiben richtig, auf 120 Stapeln ändert sich die Trefferzahl nicht. Neben umgeknickten Ecken kann mehr leerer Rand wegfallen, dort waren es an einzelnen Stellen bis rund 2 mm. Auf Papier, das sich kaum vom Untergrund abhebt, bleibt der Schnitt wie bisher.
+
+## Automatischer Auslöser (31. Dezember 2026)
+
+Beim Scannen von 46 echten Fotos löste die Automatik oft nicht aus. Zwei Ursachen: Apples Dokumenterkennung übersieht schräg liegende Blätter, und jeder einzelne Fehltreffer setzte die Zählung auf null. Jetzt folgt bei unsicherem Fund ein zweiter Blick auf das um 45 Grad gedrehte Bild, und einzelne Fehltreffer schaden nicht mehr.
+
+Aus jedem Foto wurden Kamerabilder mit zitternder Hand nachgestellt, etwa vier Sekunden lang:
+
+| | vorher | nachher |
+|---|---|---|
+| ruhig gehalten: löst aus | 37 von 46 | 46 von 46 |
+| in Bewegung: löst aus | 0 von 46 | 0 von 46 |
+| Ausschnitt ohne das Blatt: löst aus | 1 von 46 | 3 von 46 |
+
+Dieselbe Seite wird in allen 46 Szenen genau einmal aufgenommen. Ohne Blatt lösen rechteckige Gegenstände aus: ein Stuhl, ein Tablett und eine Kaffeetüte; die beiden letzten erst nach mehr als zwei Sekunden.
+
+Grenzen: Die Logik wurde an denselben 46 Fotos entwickelt und nur auf dem Mac geprüft, nicht in der Kamera. Scharfstellen und Bewegungsunschärfe sind nicht nachgestellt. Die Fotos werden nicht veröffentlicht, weil darauf private Unterlagen lesbar sind.
+
+- [automatik.sh](automatik.sh), [Automatik.swift](Automatik.swift): Ablauf, mit eigenen Fotos wiederholbar
+
+**Ecken auf denselben 46 Fotos:** Nach Augenschein sitzen sie auf 43. Falsch sind drei von sieben Fotos eines Papierstapels.

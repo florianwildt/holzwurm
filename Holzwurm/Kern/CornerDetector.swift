@@ -14,7 +14,7 @@ enum CornerDetector {
     }
 
     static func quick(_ buffer: CVPixelBuffer) async -> Finding? {
-        guard var finding = await segmentation(ImageRequestHandler(buffer)) else { return nil }
+        guard var finding = await live(ImageRequestHandler(buffer), { CIImage(cvPixelBuffer: buffer) }) else { return nil }
         if let gray = GrayBitmap(buffer, maxDimension: 640) {
             let refined = gray.refined(finding.quad)
             if gray.edgeSupport(refined) >= gray.edgeSupport(finding.quad) { finding.fitted = refined }
@@ -23,7 +23,30 @@ enum CornerDetector {
     }
 
     static func quick(_ image: CGImage) async -> Finding? {
-        await segmentation(ImageRequestHandler(image))
+        await live(ImageRequestHandler(image), { CIImage(cgImage: image) })
+    }
+
+    /// Schräg liegende Blätter übersieht Vision oft. Ist der erste Fund unsicher, folgt ein zweiter Blick auf das um 45 Grad gedrehte Bild.
+    private static func live(_ handler: ImageRequestHandler, _ picture: () -> CIImage) async -> Finding? {
+        let first = await segmentation(handler)
+        if let first, first.confidence >= 0.9 { return first }
+        guard let second = await turned(picture()), second.confidence > 0.8, second.confidence > (first?.confidence ?? 0) else { return first }
+        return second
+    }
+
+    private static func turned(_ picture: CIImage) async -> Finding? {
+        let w = picture.extent.width, h = picture.extent.height, scale = 720 / max(w, h), half = 0.5.squareRoot(), side = (w + h) * half
+        // Um die Mitte drehen; die leeren Ecken setzen den Bildrand fort, damit dort keine falschen Kanten entstehen.
+        let turn = CGAffineTransform(translationX: side / 2, y: side / 2).rotated(by: .pi / 4).translatedBy(x: -w / 2, y: -h / 2)
+        let image = picture.clampedToExtent().transformed(by: turn.concatenating(CGAffineTransform(scaleX: scale, y: scale)))
+        guard let turned = ImageTools.context.createCGImage(image, from: CGRect(x: 0, y: 0, width: side * scale, height: side * scale)),
+              let found = await segmentation(ImageRequestHandler(turned)) else { return nil }
+        let back = turn.inverted(), corners = found.quad.corners.map { p -> CGPoint in
+            let point = CGPoint(x: p.x * side, y: (1 - p.y) * side).applying(back)
+            return CGPoint(x: min(max(point.x / w, 0), 1), y: min(max(1 - point.y / h, 0), 1))
+        }
+        let quad = ordered(corners)
+        return quad.isConvex ? Finding(quad: quad, confidence: found.confidence) : nil
     }
 
     /// Findet den Umriss samt gewölbter Seiten; ohne brauchbare Maske zählt die Suche nach geraden Kanten.
