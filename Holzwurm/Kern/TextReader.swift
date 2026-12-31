@@ -50,6 +50,14 @@ enum TextReader {
         return Reading(lines: lines, uprightTurns: votes[best] >= 12 && votes[best] * 10 >= total * 7 ? best : nil, isComplete: isComplete)
     }
 
+    /// Liest eine Seite und dreht sie vorher richtig herum, wenn die Schrift das sicher verrät. `turns` sind die dafür nötigen Vierteldrehungen.
+    static func readUpright(_ image: CGImage) async -> (image: CGImage, turns: Int, reading: Reading) {
+        let reading = await read(image)
+        guard let turns = reading.uprightTurns, turns != 0 else { return (image, 0, reading) }
+        let turned = ImageTools.rotated(image, quarterTurns: turns)
+        return (turned, turns, await read(turned))
+    }
+
     /// Vision ersetzt oder ergänzt am Ende von Zahlen manchmal Zeichen: „28/07/202ął“, „16.11.2015îŘŚ“.
     private static func isGarbled(_ text: String) -> Bool { text.contains(#/\d[\u{00C0}-\u{017F}]/#) }
 

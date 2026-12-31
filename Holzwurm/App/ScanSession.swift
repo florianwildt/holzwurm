@@ -71,7 +71,7 @@ import UIKit
     /// Seiten beim Öffnen des gesicherten Dokuments; nil, solange sie laden.
     @ObservationIgnored private var loadedPages: [PageState]?
     /// Gesichert, verworfen oder verlassen: Danach wird nichts mehr automatisch gesichert.
-    @ObservationIgnored private var isClosed = false
+    @ObservationIgnored private(set) var isClosed = false
     @ObservationIgnored private var customName = false
     @ObservationIgnored private var customType = false
     @ObservationIgnored private var customIssuer = false
@@ -93,7 +93,7 @@ import UIKit
         folder = entry == nil ? URL.applicationSupportDirectory.appendingPathComponent("Scan", isDirectory: true)
             : FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if entry == nil { restore() } else { loadEntry(page) }
+        if entry == nil { restore() } else { library.editor = self; loadEntry(page) }
     }
 
     /// Der Editor kann jederzeit über „Zurück“ verlassen werden; die Arbeitskopien gehen mit ihm.
@@ -318,13 +318,9 @@ import UIKit
         guard let image = ImageTools.load(url) else { return nil }
         var recipe = recipe
         if detects, let quad = await CornerDetector.thorough(image) { recipe.quad = quad }
-        var page = PageProcessor.render(image, recipe)
-        var reading = await TextReader.read(page)
-        if turns, let needed = reading.uprightTurns, needed != 0 {
-            recipe.turns = (recipe.turns + needed) % 4
-            page = ImageTools.rotated(page, quarterTurns: needed)
-            reading = await TextReader.read(page)
-        }
+        let rendered = PageProcessor.render(image, recipe)
+        let (page, needed, reading) = turns ? await TextReader.readUpright(rendered) : (rendered, 0, await TextReader.read(rendered))
+        recipe.turns = (recipe.turns + needed) % 4
         let stored = isStored && recipe.leavesPageUnchanged ? try? Data(contentsOf: url) : nil
         guard let finished = stored.map({ FinishedPage(jpeg: $0, pixelWidth: image.width, pixelHeight: image.height, lines: reading.lines) })
                 ?? PageProcessor.finish(page, color: recipe.color, compression: compression, lines: reading.lines) else { return nil }
@@ -388,7 +384,7 @@ import UIKit
             // Beim Bearbeiten zählt nur, was der Nutzer selbst eingetragen hat, sonst würde ein falsch erkannter Name gelernt.
             library.learn(issuer: details.issuerIsSure && (entry == nil || customIssuer) ? details.issuer : nil, from: finished[0].lines, favoriteID: favoriteID, favoriteWasChosen: customFavorite && entry == nil)
             let saved = try await library.store(pdf, name: name, details: details, pages: finished.map { $0.lines.map(\.text).joined(separator: "\n") }, favoriteID: favoriteID, replacing: entry,
-                                                needsText: done.contains { $0.failedReads > 0 })
+                                                needsText: done.contains { $0.failedReads > 0 }, turnablePages: done.indices.filter { done[$0].failedReads > 0 && !done[$0].turnsAreManual })
             if entry != nil {
                 await library.updateOriginals(of: saved, scan: pdf, pages: done.map { ($0.storedNumber, $0.recipe) })
             } else if settings.keepsOriginals {
@@ -512,6 +508,8 @@ import UIKit
             pages = files.map { file in
                 let page = ScanPage(original: file.url, recipe: PageRecipe(fillsCorners: settings.fillsCorners, isFinished: true), isManual: true)
                 page.isStored = file.isStored; page.storedNumber = file.number
+                // Beim Sichern war die Schrift nicht lesbar; das Drehen steht noch aus.
+                page.turnsAreManual = entry.turnablePages?.contains(file.number) != true
                 return page
             }
             loadedPages = pages.map { PageState(id: $0.id, recipe: $0.recipe) }

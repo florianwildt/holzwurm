@@ -20,6 +20,8 @@ struct DocumentEntry: Codable, Identifiable, Equatable, Sendable {
     var needsFavoriteCopy = false
     /// Die Texterkennung ist an mindestens einer Seite gescheitert und wird nachgeholt; nil, wenn alles gelesen ist.
     var needsText: Bool?
+    /// Ungelesene Seiten, die beim Nachholen gedreht werden dürfen, gezählt ab 0. Von Hand gedrehte fehlen; bei älteren Einträgen nil, dann wird nichts gedreht.
+    var turnablePages: [Int]?
     /// Nil, wenn zu diesem Dokument keine Originalfotos abgelegt sind.
     var originals: OriginalsPlace?
 
@@ -50,6 +52,8 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     @ObservationIgnored private var isReconciling = false
     @ObservationIgnored private var isExporting = false
     @ObservationIgnored private var isReadingMissingText = false
+    /// Der zuletzt geöffnete Editor. Sein Dokument wird nicht nachgelesen, sonst arbeitete er mit veralteten Seiten weiter.
+    @ObservationIgnored weak var editor: ScanSession?
     @ObservationIgnored private var originalsExport: Task<Void, Never>?
     /// Laufende eigene Änderungen im Ordner; solange ruht der Abgleich, sonst entstünden doppelte Einträge.
     @ObservationIgnored private var writes = 0
@@ -94,7 +98,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     // MARK: Sichern
 
     /// Legt ein PDF lokal ab und gibt es an iCloud Drive und den Favoriten weiter. Fehlschläge dort werden später nachgeholt.
-    @discardableResult func store(_ pdf: Data, name: String, details: DocumentDetails, pages: [String], favoriteID: UUID?, replacing old: DocumentEntry? = nil, needsText: Bool) async throws -> DocumentEntry {
+    @discardableResult func store(_ pdf: Data, name: String, details: DocumentDetails, pages: [String], favoriteID: UUID?, replacing old: DocumentEntry? = nil, needsText: Bool, turnablePages: [Int]? = nil) async throws -> DocumentEntry {
         writes += 1
         defer { writes -= 1 }
         let clean = FileNaming.sanitized(name)
@@ -111,7 +115,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         entry.textRevision = (entry.textRevision ?? 0) + 1; entry.byteCount = pdf.count; entry.favoriteID = favoriteID
         entry.needsCloudCopy = settings.copiesToCloud || entry.cloudName != nil
         entry.needsFavoriteCopy = favoriteID != nil
-        entry.needsText = needsText ? true : nil
+        entry.needsText = needsText ? true : nil; entry.turnablePages = needsText ? turnablePages : nil
         // Misslingt es, liest die Suche den Text aus dem PDF.
         try? PageTexts.save(pages, for: entry)
         put(entry)
@@ -178,36 +182,43 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         guard !isReadingMissingText else { return }
         isReadingMissingText = true
         defer { isReadingMissingText = false }
-        for entry in entries where entry.needsText == true {
-            guard let found = await Task.detached(priority: .utility, operation: { await Self.readAgain(entry) }).value else { continue }
+        let compression = settings.compression
+        for entry in entries where entry.needsText == true && !isOpen(entry.id) {
+            guard let found = await Task.detached(priority: .utility, operation: { await Self.readAgain(entry, compression) }).value else { continue }
             saveInBackground(entry.id) { [self] in
                 // Inzwischen bearbeitete oder gelöschte Dokumente bleiben, wie sie sind.
-                guard let current = entries.first(where: { $0.id == entry.id }), current.needsText == true, current.textRevision == entry.textRevision else { return }
+                guard let current = entries.first(where: { $0.id == entry.id }), current.needsText == true, current.textRevision == entry.textRevision, !isOpen(entry.id) else { return }
                 await add(found, to: current)
             }
             await backgroundSaves[entry.id]?.value
         }
     }
 
-    /// `pdf` ist nil bei fremden Dokumenten: Sie bleiben unverändert, nur die Suche bekommt den Text.
-    private typealias FoundText = (pdf: Data?, pages: [String], first: [TextLine])
+    private func isOpen(_ id: UUID) -> Bool { editor.map { $0.entry?.id == id && !$0.isClosed } ?? false }
 
-    nonisolated private static func readAgain(_ entry: DocumentEntry) async -> FoundText? {
+    /// `pdf` ist nil bei fremden Dokumenten: Sie bleiben unverändert, nur die Suche bekommt den Text. `turns` sind die Vierteldrehungen je Seite.
+    private typealias FoundText = (pdf: Data?, pages: [String], first: [TextLine], turns: [Int])
+
+    nonisolated private static func readAgain(_ entry: DocumentEntry, _ compression: Compression) async -> FoundText? {
         guard let document = PDFDocument(url: entry.url), document.pageCount > 0 else { return nil }
         let images = (0..<document.pageCount).compactMap { document.page(at: $0).flatMap(PDFImages.storedJPEG) }
         guard images.count == document.pageCount else {
             let found = await texts(of: document)
-            return found.isComplete ? (nil, found.pages, found.first) : nil
+            return found.isComplete ? (nil, found.pages, found.first, []) : nil
         }
-        var pages: [FinishedPage] = []
-        for jpeg in images {
+        var pages: [FinishedPage] = [], allTurns: [Int] = []
+        for (number, jpeg) in images.enumerated() {
             guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-            let reading = await TextReader.read(image)
+            let (page, turns, reading) = entry.turnablePages?.contains(number) == true ? await TextReader.readUpright(image) : (image, 0, await TextReader.read(image))
             guard reading.isComplete else { return nil }
-            pages.append(FinishedPage(jpeg: jpeg, pixelWidth: image.width, pixelHeight: image.height, lines: reading.lines))
+            allTurns.append(turns)
+            // Aufrechte Seiten behalten ihr Bild; nur gedrehte werden neu komprimiert, graue bleiben dabei grau.
+            guard turns != 0 else { pages.append(FinishedPage(jpeg: jpeg, pixelWidth: image.width, pixelHeight: image.height, lines: reading.lines)); continue }
+            guard let turned = PageProcessor.finish(page, color: image.colorSpace?.model == .monochrome ? .blackWhite : .color, compression: compression, lines: reading.lines) else { return nil }
+            pages.append(turned)
         }
         guard let pdf = PDFWriter.pdf(pages, title: entry.name) else { return nil }
-        return (pdf, pages.map { $0.lines.map(\.text).joined(separator: "\n") }, pages[0].lines)
+        return (pdf, pages.map { $0.lines.map(\.text).joined(separator: "\n") }, pages[0].lines, allTurns)
     }
 
     /// Ergänzt Text und fehlende Angaben. Was schon eingetragen ist, bleibt; ein selbst gewählter Name auch.
@@ -219,6 +230,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         guard let pdf = found.pdf else {
             var entry = entry
             (entry.type, entry.issuer, entry.date, entry.needsText) = (type, issuer, date, nil)
+            entry.turnablePages = nil
             entry.textRevision = (entry.textRevision ?? 0) + 1
             try? PageTexts.save(found.pages, for: entry)
             put(entry)
@@ -227,7 +239,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         let name = entry.name == FileNaming.name(date: entry.date, type: entry.type, issuer: entry.issuer) ? FileNaming.name(date: date, type: type, issuer: issuer) : entry.name
         // Misslingt das Schreiben, bleibt das Dokument vorgemerkt.
         guard let saved = try? await store(pdf, name: name, details: DocumentDetails(type: type, issuer: issuer, date: date), pages: found.pages, favoriteID: entry.favoriteID, replacing: entry, needsText: false) else { return }
-        await updateOriginals(of: saved, scan: pdf, pages: found.pages.indices.map { ($0, PageRecipe(isFinished: true)) })
+        await updateOriginals(of: saved, scan: pdf, pages: found.turns.enumerated().map { ($0.offset, PageRecipe(turns: $0.element, isFinished: true)) })
     }
 
     // MARK: Originale
@@ -297,7 +309,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         let entry = entries.first { $0.id == entry.id } ?? entry, url = entry.url
         do {
             let (pdf, pages) = try await Task.detached { (try Data(contentsOf: url), PageTexts.load(entry)) }.value
-            try await store(pdf, name: name, details: details, pages: pages, favoriteID: favoriteID, replacing: entry, needsText: entry.needsText == true)
+            try await store(pdf, name: name, details: details, pages: pages, favoriteID: favoriteID, replacing: entry, needsText: entry.needsText == true, turnablePages: entry.turnablePages)
             await renameOriginals(of: entry.id)
             // Auch eine spätere Berichtigung gilt für die nächsten Belege.
             if let issuer = details.issuer?.nonEmpty, issuer != entry.issuer {
