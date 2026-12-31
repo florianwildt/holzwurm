@@ -76,7 +76,7 @@ struct ReviewView: View {
         VStack(spacing: 14) {
             carousel.overlay(alignment: .topTrailing) {
                 // Im Vollbild steht der Knopf als Kachel in der Seitenübersicht.
-                if usesToolbar, !fillsScreen || sizeClass != .regular { GlassButton(title: "Weitere Seite", symbol: "plus.viewfinder", action: addPage).padding(8).disabled(session.pages.isEmpty) }
+                if usesToolbar, !fillsScreen || sizeClass != .regular { GlassButton(title: "Weitere Seite", symbol: "plus.viewfinder", action: addPage).foregroundStyle(.tint).padding(8).disabled(session.pages.isEmpty) }
             }
             .overlay { if session.pages.isEmpty { ProgressView() } }
             VStack(spacing: 14) {
