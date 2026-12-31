@@ -4,7 +4,7 @@ import CoreGraphics
 /// setzt sie kurz aus, zählt jeder Umriss für sich weiter; nur wenn die Kamera sich bewegt, beginnt die Zählung neu.
 struct AutoShutter {
     /// Was beim letzten Bild geschah, für das Protokoll der Aufnahme.
-    enum Step: String, Sendable { case counting = "zählt", newPlace = "neue Lage", unsure = "unsicher", focusing = "stellt scharf", tooSmall = "zu klein", noPage = "kein Blatt", alreadyCaptured = "schon aufgenommen" }
+    enum Step: String, Sendable { case counting = "zählt", newPlace = "neue Lage", unsure = "unsicher", focusing = "stellt scharf", blurred = "unscharf", tooSmall = "zu klein", noPage = "kein Blatt", alreadyCaptured = "schon aufgenommen" }
     private(set) var step = Step.noPage
     /// 0 bis 1; bei 1 wird aufgenommen.
     private(set) var progress = 0.0
@@ -45,8 +45,8 @@ struct AutoShutter {
         follow(quick)
     }
 
-    /// `isFocusing`: Während die Kamera scharfstellt, wird nicht weitergezählt.
-    mutating func update(_ finding: CornerDetector.Finding?, isFocusing: Bool = false) {
+    /// Während die Kamera scharfstellt oder die Seite unscharf ist, wird nicht weitergezählt.
+    mutating func update(_ finding: CornerDetector.Finding?, isFocusing: Bool = false, isBlurred: Bool = false) {
         if awaitsCaptured {
             missing = finding == nil ? missing + 1 : 0
             if let finding { captured = [finding.quad]; awaitsCaptured = false } else if missing >= 3 { awaitsCaptured = false }
@@ -60,10 +60,10 @@ struct AutoShutter {
         step = finding == nil ? .noPage : .tooSmall
         if let finding, finding.quad.area > 0.08 {
             // Unsichere Funde zählen weniger, etwa auf einem Stapel weißer Blätter; dort dauert es etwas länger.
-            let weight = isFocusing ? 0 : finding.confidence > 0.8 ? 1 : finding.confidence > 0.65 ? 0.5 : 0
+            let weight = isFocusing || isBlurred ? 0 : finding.confidence > 0.8 ? 1 : finding.confidence > 0.65 ? 0.5 : 0
             let match = sightings.indices.filter { finding.quad.aligned(to: sightings[$0].quad).distance(to: sightings[$0].quad) < 0.018 }.max { sightings[$0].weight < sightings[$1].weight }
             if let match { sightings[match] = (finding.quad, sightings[match].weight + weight, 0) } else { sightings.append((finding.quad, 0, 0)) }
-            step = isFocusing ? .focusing : weight == 0 ? .unsure : match == nil ? .newPlace : .counting
+            step = isFocusing ? .focusing : isBlurred ? .blurred : weight == 0 ? .unsure : match == nil ? .newPlace : .counting
         }
         progress = min((sightings.map(\.weight).max() ?? 0) / needed, 1)
     }

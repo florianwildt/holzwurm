@@ -334,3 +334,25 @@ Die Suche nach dem obersten Blatt rechnet jetzt auf allen Kernen und ohne doppel
 | nachher mit nur vier Rechensträngen, 3 Fotos | 0,7 bis 1,0 s |
 
 Auf dem iPhone ist die neue Fassung noch nicht gemessen. Die Ecken blieben auf 158 von 159 echten Fotos gleich, geändert hat sich nur Foto 13. Erzeugte Stapel: 56, 52 und 56 von 60 wie zuvor.
+
+## Fünfte Reihe: Schärfe und Licht (31. Dezember 2026)
+
+46 echte Aufnahmen auf dem iPhone, davon 44 automatisch und zwei von Hand (11 und 26). Beide zeigen dasselbe Blatt wie die Aufnahme davor aus leicht anderem Winkel; „schon aufgenommen“ war dort richtig.
+
+- **Unscharf:** Foto 14, 20, 43 und 46. Die Automatik fragte bis dahin nur, ob die Kamera gerade scharfstellt, nicht, ob das Bild scharf ist.
+- **Dunkel:** Der Blitz stand bei allen 46 Fotos auf „Automatisch“ und löste nie aus, auch nicht bei Foto 46 mit 1/15 Sekunde und ISO 4000.
+
+**Schärfemaß** (`Sharpness`): Anteil des Helligkeitssprungs einer Kante, der auf einen einzigen Bildpunkt fällt; es zählt der Wert, den ein Viertel der Kanten übertrifft.
+
+| 205 echte Fotos aus fünf Reihen | Wert |
+|---|---|
+| scharfe Fotos, auf 2000 Punkte verkleinert | mindestens 0,52 |
+| unscharf: 14, 20, 43 | 0,33, 0,48, 0,27 |
+| Grenze für fertige Fotos | 0,50 |
+| fälschlich als unscharf eingestuft | 0 |
+
+Foto 46 ist so verwaschen, dass sich keine Kanten messen lassen; dort und auf fast leeren Seiten urteilt das Maß nicht. Der Abstand zwischen Foto 20 und dem schwächsten scharfen Foto ist klein.
+
+Im Kamerabild gilt die niedrigere Grenze 0,45. Sie ist nur an verkleinerten Fotos geprüft, nicht an echten Kamerabildern; das Protokoll jeder Aufnahme enthält deshalb jetzt Schärfe und Helligkeit. In der Nachstellung löst die Automatik auf Reihe 5 bei 44 von 46 Seiten aus und hält nur 14 und 43 auf.
+
+**Ablauf:** Ist die Seite unscharf, stellt die Kamera auf sie scharf und schaltet bei mäßigem Licht das Dauerlicht zu, wenn der Blitz auf „Automatisch“ steht; bei Dunkelheit geht es sofort an. Nach acht Sekunden löst die Automatik trotzdem aus. Ein unscharfes Foto wird bis zu zweimal wiederholt, behalten wird das schärfste. Scharfstellen, Licht und Wiederholung sind auf dem iPhone noch nicht gemessen.

@@ -17,7 +17,7 @@ struct G: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 
    img = img.cropping(to: CGRect(x: r.minX * w, y: r.minY * h, width: r.width * w, height: r.height * h))! }
   var W = CGFloat(img.width), H = CGFloat(img.height), c = CIImage(cgImage: img).clampedToExtent()
   var before = 0
-  var g = G(s: UInt64(n) &* 77), new = AutoShutter(), live = LiveOutline(), first = -1, x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, found = 0, shots = 0
+  var g = G(s: UInt64(n) &* 77), new = AutoShutter(), live = LiveOutline(), first = -1, x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, found = 0, shots = 0, blurred = 0
   for k in 0..<(mode == "wechsel" ? 120 : 40) { let begin = Date()
    if mode == "wechsel", k == 80 { img = ImageTools.scaled(ImageTools.load(URL(fileURLWithPath: folder + "\(n % count + 1).heic"))!, maxDimension: 1440); W = CGFloat(img.width); H = CGFloat(img.height); c = CIImage(cgImage: img).clampedToExtent(); before = shots } // 40 Bilder, rund vier Sekunden; Handzittern als träger Zufallslauf, bei "schwenk" gleichmäßige Bewegung
    vx = vx * 0.7 + Double.random(in: -1...1, using: &g) * 2.2; vy = vy * 0.7 + Double.random(in: -1...1, using: &g) * 2.2; x += vx - x * 0.08; y += vy - y * 0.08
@@ -27,9 +27,12 @@ struct G: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 
    let light = c.transformed(by: t).applyingFilter("CIExposureAdjust", parameters: ["inputEV": Double.random(in: -0.08...0.08, using: &g)])
    let frame = ImageTools.context.createCGImage(light, from: CGRect(x: 0, y: 0, width: W, height: H))!
    let f = await CornerDetector.quick(frame); if f != nil { found += 1 }
-   if case .found(let sure) = await live.update(f, in: CIImage(cgImage: frame)) { new.update(sure) } else { new.wait(f) }
+   if case .found(let sure) = await live.update(f, in: CIImage(cgImage: frame)) {
+    let sharpness = sure.flatMap { page in GrayBitmap(frame).flatMap { Sharpness.measure(page.quad, in: $0) } }
+    if let sharpness, sharpness < Sharpness.liveLimit { blurred += 1 }
+    new.update(sure, isBlurred: (sharpness ?? 1) < Sharpness.liveLimit) } else { new.wait(f) }
    if new.progress >= 1 { if first < 0 { first = k }; shots += 1; new.didCapture() }
    // In Echtzeit, zehn Bilder je Sekunde: Der genaue Blick läuft nebenher.
    let rest = 0.1 - Date().timeIntervalSince(begin); if rest > 0 { try? await Task.sleep(for: .seconds(rest)) }
   }
-  print(n, first, found, before, shots - before) } } }
+  print(n, first, found, before, shots - before, blurred) } } }

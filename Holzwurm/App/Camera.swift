@@ -14,7 +14,7 @@ import UIKit
     private(set) var captureCount = 0
     private(set) var isCapturing = false
     var capturesAutomatically = true { didSet { if capturesAutomatically != oldValue { shutter.reset(); progress = 0 } } }
-    var flash = FlashSetting.auto
+    var flash = FlashSetting.auto { didSet { if flash != .auto { setLight(false) } } }
     @ObservationIgnored var onPhoto: ((Data, CaptureReport?) -> Void)?
     @ObservationIgnored var onQuad: ((Quad?) -> Void)?
     /// Der genaue Blick läuft: ungefähre Lage, falls bekannt; `isOn` ist falsch, sobald er fertig ist.
@@ -38,6 +38,17 @@ import UIKit
     @ObservationIgnored private var shutter = AutoShutter()
     @ObservationIgnored private var log = CaptureLog()
     @ObservationIgnored private var report: CaptureReport?
+    /// Lage der Seite im letzten Bild, für die Schärfe des Fotos.
+    @ObservationIgnored private var lastQuad: Quad?
+    /// Unscharfe Fotos derselben Seite; behalten wird am Ende das schärfste.
+    @ObservationIgnored private var rejected: [(data: Data, sharpness: CGFloat, report: CaptureReport?)] = []
+    @ObservationIgnored private var rejectedPlace: CGPoint?
+    @ObservationIgnored private var missing = 0
+    @ObservationIgnored private var blurStart: Double?
+    @ObservationIgnored private var lastFocus = 0.0
+    @ObservationIgnored private var isLit = false
+    @ObservationIgnored private var darkFrames = 0
+    @ObservationIgnored private var lastPage = 0.0
 
     func start() async {
         wantsToRun = true
@@ -50,7 +61,7 @@ import UIKit
             guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else { state = .unavailable; return }
             self.device = device
             isConfigured = true
-            frames.onResult = { [weak self] finding, result in Task { @MainActor in self?.receive(finding, result) } }
+            frames.onResult = { [weak self] finding, result, sharpness in Task { @MainActor in self?.receive(finding, result, sharpness) } }
             let session = session, output = output, frames = frames
             let ready = await withCheckedContinuation { continuation in
                 queue.async { continuation.resume(returning: Self.configure(session, device, output, frames)) }
@@ -70,6 +81,8 @@ import UIKit
 
     func stop() {
         wantsToRun = false
+        keepRejected()
+        setLight(false); blurStart = nil; lastQuad = nil
         shutter.reset(); progress = 0; tracker = QuadTracker(); log = CaptureLog(); searchStart = nil; onQuad?(nil); onSearch?(false, nil)
         frames.reset()
         let session = session
@@ -129,21 +142,50 @@ import UIKit
         #else
         guard session.isRunning, let connection = output.connection(with: .video) else { return }
         isCapturing = true
-        report = log.finish(at: CACurrentMediaTime(), isAutomatic: isAutomatic, wasWaiting: capturesAutomatically)
+        report = log.finish(at: CACurrentMediaTime(), isAutomatic: isAutomatic, wasWaiting: capturesAutomatically, isRetake: !rejected.isEmpty)
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
         settings.maxPhotoDimensions = output.maxPhotoDimensions
         settings.photoQualityPrioritization = .balanced
         let mode: AVCaptureDevice.FlashMode = switch flash { case .auto: .auto; case .on: .on; case .off: .off }
-        if output.supportedFlashModes.contains(mode) { settings.flashMode = mode }
+        // Leuchtet das Dauerlicht schon, braucht es keinen Blitz.
+        if !isLit, output.supportedFlashModes.contains(mode) { settings.flashMode = mode }
         if connection.isVideoRotationAngleSupported(captureAngle) { connection.videoRotationAngle = captureAngle }
-        let reader = PhotoReader { [weak self] data in Task { @MainActor in self?.finishCapture(data) } }
+        let quad = isAutomatic ? lastQuad?.rotated(Int((captureAngle / 90).rounded())) : nil
+        let reader = PhotoReader { [weak self] data in
+            Task {
+                let sharpness: CGFloat? = if let quad, let data { await Self.sharpness(data, quad) } else { nil }
+                await self?.finishCapture(data, sharpness: sharpness)
+            }
+        }
         photoReader = reader
         output.capturePhoto(with: settings, delegate: reader)
         #endif
     }
 
-    private func finishCapture(_ data: Data?) {
+    @concurrent nonisolated private static func sharpness(_ data: Data, _ quad: Quad) async -> CGFloat? {
+        guard let photo = ImageTools.load(data, maxDimension: 2000), let gray = GrayBitmap(photo) else { return nil }
+        return Sharpness.measure(quad, in: gray)
+    }
+
+    /// `sharpness`: nur bei automatischen Aufnahmen und nur, wenn die Seite genug zum Messen zeigt.
+    private func finishCapture(_ photo: Data?, sharpness: CGFloat? = nil) {
         isCapturing = false; photoReader = nil
+        var data = photo
+        if let photo, let sharpness, sharpness < Sharpness.photoLimit {
+            rejected.append((photo, sharpness, report))
+            // Neu scharfstellen und noch einmal aufnehmen, bis zu zweimal. Danach zählt das schärfste der drei Fotos.
+            if rejected.count < 3, wantsToRun {
+                shutter.reset(); progress = 0; report = nil; blurStart = nil
+                if let lastQuad { refocus(on: lastQuad) }
+                rejectedPlace = lastQuad?.center; missing = 0
+                lightIfHelpful()
+                return
+            }
+            if let best = rejected.max(by: { $0.sharpness < $1.sharpness }) { data = best.data; report = best.report }
+        }
+        // Schlägt die Wiederholung fehl, bleibt das beste bisherige Foto.
+        if data == nil, let best = rejected.max(by: { $0.sharpness < $1.sharpness }) { data = best.data; report = best.report }
+        rejected = []; blurStart = nil
         shutter.didCapture(); progress = 0
         guard let data else { return }
         captureCount += 1
@@ -151,7 +193,15 @@ import UIKit
         report = nil
     }
 
-    private func receive(_ quick: CornerDetector.Finding?, _ result: LiveOutline.Result) {
+    /// Ist die Seite weg, bevor ein schärferes Foto gelang, bleibt das beste bisherige. Verloren geht keine Seite.
+    private func keepRejected() {
+        guard !isCapturing, let best = rejected.max(by: { $0.sharpness < $1.sharpness }) else { return }
+        rejected = []; blurStart = nil
+        captureCount += 1
+        onPhoto?(best.data, best.report)
+    }
+
+    private func receive(_ quick: CornerDetector.Finding?, _ result: LiveOutline.Result, _ sharpness: CGFloat?) {
         guard wantsToRun else { return }
         // Die Automatik urteilt nach dem unveränderten Fund, der Rahmen zeigt den beruhigten.
         var finding: CornerDetector.Finding?
@@ -160,12 +210,87 @@ import UIKit
         onQuad?(shown)
         showSearch(result, shown, near: quick?.quad)
         guard !isCapturing else { return }
+        if let finding { lastQuad = finding.quad }
+        if !rejected.isEmpty, case .found = result {
+            missing = finding == nil ? missing + 1 : 0
+            let distance = if let finding, let rejectedPlace { hypot(finding.quad.center.x - rejectedPlace.x, finding.quad.center.y - rejectedPlace.y) } else { CGFloat(0) }
+            if missing >= 3 || distance > 0.2 { keepRejected(); shutter.reset() }
+        }
+        let brightness = brightness
+        lightIfDark(brightness, hasPage: finding != nil || quick != nil)
         // Solange der genaue Blick läuft, wartet die Automatik, statt die Seite für verschwunden zu halten.
-        if case .found = result { shutter.update(finding, isFocusing: device?.isAdjustingFocus == true) } else { shutter.wait(quick) }
-        log.note(at: CACurrentMediaTime(), quick: quick, result: result, shutter: shutter)
+        if case .found = result { shutter.update(finding, isFocusing: device?.isAdjustingFocus == true, isBlurred: holdsForFocus(finding?.quad, sharpness)) } else { shutter.wait(quick) }
+        log.note(at: CACurrentMediaTime(), quick: quick, result: result, shutter: shutter, sharpness: sharpness, brightness: brightness, isLit: isLit)
         guard capturesAutomatically else { return }
         progress = shutter.progress
         if progress >= 1 { capture(isAutomatic: true) }
+    }
+
+    /// Hält die Automatik auf, solange die Seite unscharf ist, und stellt auf sie scharf. Hilft das nicht gleich, kommt Licht
+    /// dazu. Erst nach acht Sekunden geht es trotzdem weiter, damit die Automatik nie ganz hängt.
+    private func holdsForFocus(_ quad: Quad?, _ sharpness: CGFloat?) -> Bool {
+        guard let quad, let sharpness, sharpness < Sharpness.liveLimit else { blurStart = nil; followFocus(); return false }
+        let now = CACurrentMediaTime(), start = blurStart ?? now
+        blurStart = start
+        // Verwackelte Einzelbilder lösen noch kein Scharfstellen aus.
+        if now - start > 0.3, now - lastFocus > 1.5, device?.isAdjustingFocus != true { refocus(on: quad) }
+        if now - start > 1.2 { lightIfHelpful() }
+        return now - start < 8
+    }
+
+    private func refocus(on quad: Quad) {
+        lastFocus = CACurrentMediaTime()
+        guard let device else { return }
+        let center = quad.center
+        queue.async {
+            guard device.isFocusModeSupported(.autoFocus), (try? device.lockForConfiguration()) != nil else { return }
+            if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = center }
+            device.focusMode = .autoFocus
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Nach dem einmaligen Scharfstellen folgt der Fokus wieder von selbst.
+    private func followFocus() {
+        guard let device, device.focusMode == .locked, !device.isAdjustingFocus else { return }
+        queue.async {
+            guard device.isFocusModeSupported(.continuousAutoFocus), (try? device.lockForConfiguration()) != nil else { return }
+            device.focusMode = .continuousAutoFocus
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Helligkeit der Szene in Blendenstufen, aus Blende, Belichtungszeit und Empfindlichkeit; um 2 im hellen Zimmer.
+    private var brightness: Double? {
+        guard let device, device.iso > 0, device.exposureDuration.seconds > 0 else { return nil }
+        let aperture = Double(device.lensAperture)
+        return log2(aperture * aperture / device.exposureDuration.seconds) - log2(Double(device.iso) / 3.125) + Double(device.exposureTargetOffset)
+    }
+
+    /// Steht der Blitz auf „Automatisch“, geht bei Dunkelheit das Dauerlicht an: Damit findet die Kamera auch die Schärfe, ein Blitz
+    /// käme dafür zu spät. Nur mit einer Seite im Bild, damit eine verdeckte Kamera nicht leuchtet.
+    private func lightIfDark(_ brightness: Double?, hasPage: Bool) {
+        let now = CACurrentMediaTime()
+        if hasPage { lastPage = now }
+        if isLit { if now - lastPage > 8 { setLight(false) }; return }
+        darkFrames = flash == .auto && hasPage && (brightness ?? 0) < -2.7 ? darkFrames + 1 : 0
+        if darkFrames >= 5 { setLight(true) }
+    }
+
+    /// Licht gegen Unschärfe, auch wenn es nur mäßig dunkel ist. In hellem Licht brächte es nichts.
+    private func lightIfHelpful() {
+        if flash == .auto, let brightness, brightness < 1.5 { setLight(true) }
+    }
+
+    private func setLight(_ isOn: Bool) {
+        darkFrames = 0
+        guard isOn != isLit, let device, device.hasTorch, !isOn || device.isTorchAvailable else { return }
+        isLit = isOn
+        queue.async {
+            guard (try? device.lockForConfiguration()) != nil else { return }
+            if isOn { try? device.setTorchModeOn(level: 0.5) } else { device.torchMode = .off }
+            device.unlockForConfiguration()
+        }
     }
 
     /// Kurze Prüfungen bleiben unsichtbar, damit nichts aufblitzt; auch ein noch stehender Rahmen geht vor.
@@ -181,7 +306,7 @@ import UIKit
 
 /// Reicht einzelne Bilder an die Randerkennung; ist sie noch beschäftigt, werden Bilder übersprungen.
 private final class FrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    var onResult: (@Sendable (CornerDetector.Finding?, LiveOutline.Result) -> Void)?
+    var onResult: (@Sendable (CornerDetector.Finding?, LiveOutline.Result, CGFloat?) -> Void)?
     private let live = LiveOutline()
     private let lock = NSLock()
     private var isBusy = false
@@ -199,8 +324,10 @@ private final class FrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferD
         Task.detached(priority: .userInitiated) { [self] in
             let finding = await CornerDetector.quick(frame), turns = lock.withLock { quarterTurns }
             let result = await live.update(finding, in: CIImage(cvPixelBuffer: frame), quarterTurns: turns)
+            var sharpness: CGFloat?
+            if case .found(let page?) = result, let gray = GrayBitmap(frame, maxDimension: 1440) { sharpness = Sharpness.measure(page.quad, in: gray) }
             lock.withLock { isBusy = false }
-            onResult?(finding, result)
+            onResult?(finding, result, sharpness)
         }
     }
 }
