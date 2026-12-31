@@ -1,0 +1,104 @@
+# Messprotokoll: Belegerkennung
+
+Stand: 31. Dezember 2026 · Kern-Commit `3f22633` · macOS 27.3.1, Apple M4 Max, Xcode 27.2
+
+## Ergebnis
+
+300 erzeugte Belegfotos, jedes mit bekannter Lösung.
+
+| Ecken | Holzwurm | Apple Vision |
+|---|---|---|
+| Unversehrte Blätter: alle vier Ecken richtig | **270 von 270** | 263 von 270 (97,4 %) |
+| Unversehrte Blätter: Eckabstand, Median | **0,15 %** | 0,44 % |
+| Umgeknickte Papierecke: ursprüngliche Ecken gefunden | 30 von 30 | 1 von 30 |
+
+Der Unterschied bei der Trefferzahl ist auf unversehrten Blättern klein, der bei der Genauigkeit deutlich: Holzwurm liegt etwa dreimal so nah an der wahren Ecke. Die umgeknickten Ecken stehen getrennt, weil dort die Aufgabe verschieden verstanden wird. Holzwurm ergänzt die fehlende Ecke, Apple folgt meist der sichtbaren Kante. Das ist kein Fehler von Apple.
+
+| Angaben auf dem Beleg | Holzwurm |
+|---|---|
+| Dokumenttyp richtig | 300 von 300 |
+| Belegdatum richtig | 300 von 300 |
+| Unternehmen richtig | 291 von 300 (97,0 %) |
+| Alle drei richtig | 291 von 300 (97,0 %) |
+
+Apple Vision liefert diese drei Angaben nicht.
+
+„Apple Vision“ ist Apples Dokumenterkennung für Entwickler (`DetectDocumentSegmentationRequest`), nicht der Scanner in „Dateien“ oder „Notizen“. Auch Holzwurm baut auf Vision auf und prüft dessen Ergebnis mit eigenen Schritten nach.
+
+Bei Bildern dieser Art liegt die wahre Quote mit 95 % Sicherheit in diesen Bereichen: Ecken auf unversehrten Blättern bei Holzwurm 98,6 bis 100 %, bei Apple Vision 94,7 bis 98,7 %; Unternehmen 94,4 bis 98,4 %.
+
+## Was die Zahlen nicht sagen
+
+- **Die Fotos sind berechnet, nicht aufgenommen.** Die Blätter sind glatt und liegen frei. Es fehlen Knitter, Wellen, Hände im Bild, volle Schreibtische, Verwacklung und Handschrift. 100 % bedeutet hier auch, dass die Aufgabe für Holzwurm zu leicht war.
+- **Entwickler und Prüfer sind dieselben.** Die Texte der Testbelege wurden in Kenntnis der App geschrieben.
+- **Andere Scanner-Apps wurden nicht gemessen.** Aus diesem Protokoll folgt nicht, dass Holzwurm besser ist als eine andere App.
+- **Gemessen wurde auf einem Mac**, mit demselben Kern wie in der App. Im iOS-Simulator bricht Apples Bilderkennung mit „Could not create inference context“ ab. Auf einem iPhone wurde nicht gemessen.
+
+## Kriterien
+
+Vor der ersten Messung festgelegt:
+
+- **Ecken:** Alle vier liegen höchstens 1,5 % der Bilddiagonale neben der wahren Ecke, bei 3024 × 4032 Pixeln also 76 Pixel.
+- **Typ und Datum:** stimmen genau.
+- **Unternehmen:** Der Kernname stimmt. Rechtsform, Akzente und Satzzeichen zählen nicht, ein eindeutiger Teil des Namens genügt.
+
+Wie viele der 270 unversehrten Blätter je nach Grenze als richtig gelten:
+
+| Höchster Abstand | 0,5 % | 1 % | 1,5 % | 2 % | 3 % | 5 % |
+|---|---|---|---|---|---|---|
+| Holzwurm | 261 | 268 | 270 | 270 | 270 | 270 |
+| Apple Vision | 165 | 256 | 263 | 264 | 267 | 269 |
+
+Die Trennung nach umgeknickten Ecken kam erst bei der Nachprüfung dazu. Ohne sie stünde es 300 zu 264, was Apple schlechter aussehen ließe, als es ist.
+
+## Testbilder
+
+| Merkmal | Verteilung |
+|---|---|
+| Untergrund | je 50 × Holz, grau, dunkel, hell, fast weiß, kariert |
+| Belege | 108 Rechnungen, 72 Quittungen, je 15 der übrigen acht Typen |
+| Sprachen | 186 deutsch, 42 englisch, 18 französisch, 18 spanisch, 12 italienisch, 12 polnisch, 6 niederländisch, 6 türkisch |
+| Störungen | 75 mit Schatten, 30 mit fehlender Papierecke, alle mit Lichtabfall, Unschärfe, Rauschen und JPEG-Verlust |
+| Lage | bis 24° gekippt, bis 14° gedreht, jedes zwölfte Bild quer; Perspektive einer 26-mm-Kamera |
+
+Unternehmen, Adressen und Beträge sind erfunden. Jeder Beleg außer den Quittungen enthält eine Empfängeradresse, viele zusätzlich ein zweites, falsches Datum.
+
+Jede Bildnummer ergibt immer dieselbe Szene. Die gezählten Bilder 1000 bis 1299 wurden vorher nicht angesehen; Probeläufe nutzten die Nummern 0 bis 11.
+
+## Fehler
+
+Alle neun Fehler betreffen das Unternehmen auf Quittungen:
+
+| Bilder | Erkannt | Richtig |
+|---|---|---|
+| 1081, 1187, 1281 | VISA | Marlowe Plumbing |
+| 1094, 1095, 1194, 1195, 1294, 1295 | Bon 0815 K2 | Officina Bellandi S.r.l. |
+
+In allen neun Fällen hatten die festen Regeln der App den richtigen Namen gefunden, und Apples Sprachmodell ersetzte ihn. Umgekehrt berichtigte das Modell bei drei kurzen Rechnungen (1071, 1164, 1170) den Dokumenttyp. Ohne Modell wären alle drei Angaben bei 297 von 300 Belegen richtig gewesen.
+
+## Verworfene Läufe
+
+- **Simulator, 12 Bilder:** keine Eckenerkennung möglich, siehe oben.
+- **Mac, erster Start:** Während macOS die Vision-Modelle übersetzte, blieb die Texterkennung bei 11 von 12 Bildern leer. Apples Schnittstelle meldet dabei „e5rt_e5_compiler_compile call failed“. Seitdem geht ein Aufwärmlauf voraus, der nicht zählt.
+- **Zwei Probeläufe mit überstrahlten Bildern:** Blatt und heller Tisch waren gleich weiß, der Rand also unsichtbar. Der Fehler lag im Bildgenerator und wurde vor der gezählten Messung behoben.
+
+## Nachprüfung
+
+- Die Messung lief zweimal vollständig, alle Ecken und Angaben waren in beiden Läufen gleich. Bei einer späteren Einzelprüfung las die App Bild 1195 richtig, ganz ohne Schwankung ist die Texterkennung also nicht.
+- Die Eckabstände wurden aus den gespeicherten Punkten mit einem zweiten Programm neu berechnet, mit demselben Ergebnis.
+- Alle 300 Bilder wurden mit eingezeichneten Ecken durchgesehen. Dabei fiel die Sonderrolle der umgeknickten Ecken auf.
+- In der gezählten Messung blieb keine Texterkennung leer; die kürzeste lieferte zehn Zeilen.
+
+Messung und Nachprüfung hat Claude (Opus 5.6) durchgeführt, keine unabhängige Stelle.
+
+## Wiederholen
+
+```bash
+./messen.sh
+```
+
+Der Lauf dauert auf dem genannten Mac rund zwei Minuten. `./messen.sh 300 1000 bilder` legt zusätzlich verkleinerte Testbilder ab. Mit Apple Intelligence können einzelne Unternehmensnamen von Lauf zu Lauf abweichen.
+
+- [Messung.swift](Messung.swift): Bildgenerator, Ablauf und Kriterien
+- [auswerten.py](auswerten.py): Zusammenfassung mit Vertrauensbereichen nach Wilson
+- [Ergebnisse/bilder-1000-300.jsonl](Ergebnisse/bilder-1000-300.jsonl): Rohdaten, eine Zeile je Bild
