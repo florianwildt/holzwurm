@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Aufruf: ./doppelt.sh <Ordner mit 1.heic, 2.heic, …> <Blattnummer je Foto, mit Komma getrennt> [Folgen, Standard 24]
-# Vergleicht die Automatik mit und ohne „Doppelte Seiten vermeiden“. Dauert rund eine Minute.
+# Aufruf: ./doppelt.sh <Ordner mit 1.heic, 2.heic, …> <Blattnummer je Foto, mit Komma getrennt> [ungefähre Zahl der Folgen, Standard 24]
+# Vergleicht die Automatik mit und ohne „Doppelte Seiten vermeiden“. Läuft in Echtzeit und dauert bei 39 Folgen rund vier Minuten.
 set -e
 folder=${1:A}; sheets=$2; limit=${3:-24}; cd "${0:A:h}"; work=$(mktemp -d)
 xcrun -sdk macosx swiftc -O -swift-version 6 -parse-as-library -target arm64-apple-macosx27.0 ../Holzwurm/Kern/*.swift Doppelt.swift -o $work/doppelt
