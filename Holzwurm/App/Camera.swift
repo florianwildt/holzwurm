@@ -16,6 +16,8 @@ import UIKit
     var flash = FlashSetting.auto
     @ObservationIgnored var onPhoto: ((Data) -> Void)?
     @ObservationIgnored var onQuad: ((Quad?) -> Void)?
+    /// Mitte der gezeigten Seite in der Vorschau; nil ohne Rahmen.
+    @ObservationIgnored fileprivate(set) var pageCenter: CGPoint?
 
     let session = AVCaptureSession()
     @ObservationIgnored private let queue = DispatchQueue(label: "camera")
@@ -204,6 +206,8 @@ private final class PhotoReader: NSObject, AVCapturePhotoCaptureDelegate, @unche
 
 struct CameraPreview: UIViewRepresentable {
     let camera: Camera
+    /// Kurz nach einer Aufnahme bleibt der Rahmen geschlossen.
+    let isConfirming: Bool
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
@@ -215,13 +219,16 @@ struct CameraPreview: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: PreviewView, context: Context) { if camera.state == .running { view.followRotation() } }
+    func updateUIView(_ view: PreviewView, context: Context) {
+        if camera.state == .running { view.followRotation() }
+        view.fill(camera.capturesAutomatically && !isConfirming ? camera.progress : 1, isStrong: camera.capturesAutomatically || isConfirming)
+    }
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
         weak var camera: Camera?
-        private let outline = CAShapeLayer()
+        private let frameLayer = CALayer(), outline = CAShapeLayer(), progressLine = CAShapeLayer()
         private var coordinator: AVCaptureDevice.RotationCoordinator?
         private var observations: [NSKeyValueObservation] = []
 
@@ -229,10 +236,14 @@ struct CameraPreview: UIViewRepresentable {
             super.init(frame: frame)
             backgroundColor = .black
             outline.lineWidth = 3; outline.lineJoin = .round
-            outline.strokeColor = UIColor.accent.cgColor
+            outline.strokeColor = UIColor.white.withAlphaComponent(0.75).cgColor
             outline.fillColor = UIColor.accent.withAlphaComponent(0.14).cgColor
-            outline.opacity = 0
-            layer.addSublayer(outline)
+            progressLine.lineJoin = .round; progressLine.lineCap = .round
+            progressLine.strokeColor = UIColor.accent.cgColor
+            progressLine.fillColor = nil
+            frameLayer.opacity = 0
+            frameLayer.addSublayer(outline); frameLayer.addSublayer(progressLine)
+            layer.addSublayer(frameLayer)
         }
         required init?(coder: NSCoder) { fatalError() }
 
@@ -253,23 +264,36 @@ struct CameraPreview: UIViewRepresentable {
             ]
         }
 
+        /// Die blaue Linie läuft mit dem Fortschritt der Automatik um die Seite. Ohne Automatik ist der Rahmen immer geschlossen.
+        func fill(_ progress: Double, isStrong: Bool) {
+            guard progressLine.strokeEnd != progress || progressLine.lineWidth != (isStrong ? 6 : 3) else { return }
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.15)
+            // Runde Linienenden wären sonst auch ohne Fortschritt als Punkt zu sehen.
+            progressLine.opacity = progress > 0 ? 1 : 0
+            progressLine.strokeEnd = progress
+            progressLine.lineWidth = isStrong ? 6 : 3
+            CATransaction.commit()
+        }
+
         func show(_ quad: Quad?) {
             // Kommt und geht weich; die Deckkraft blendet Core Animation von selbst über.
-            guard let quad else { outline.opacity = 0; return }
+            guard let quad else { frameLayer.opacity = 0; camera?.pageCenter = nil; return }
             let path = CGMutablePath()
-            path.addLines(between: quad.corners.map { previewLayer.layerPointConverted(fromCaptureDevicePoint: $0) })
+            let points = quad.corners.map { previewLayer.layerPointConverted(fromCaptureDevicePoint: $0) }
+            camera?.pageCenter = Quad(corners: points).center
+            path.addLines(between: points)
             path.closeSubpath()
-            guard outline.opacity > 0 else {
-                outline.removeAnimation(forKey: "path")
-                outline.path = path; outline.opacity = 1
+            guard frameLayer.opacity > 0 else {
+                for line in [outline, progressLine] { line.removeAnimation(forKey: "path"); line.path = path }
+                frameLayer.opacity = 1
                 return
             }
             // Etwas länger als der Abstand zweier Funde, damit die Bewegung nicht stockt.
             let animation = CABasicAnimation(keyPath: "path")
             animation.fromValue = outline.presentation()?.path ?? outline.path
             animation.duration = 0.16
-            outline.path = path
-            outline.add(animation, forKey: "path")
+            for line in [outline, progressLine] { line.path = path; line.add(animation, forKey: "path") }
         }
 
         @objc func tapped(_ gesture: UITapGestureRecognizer) {

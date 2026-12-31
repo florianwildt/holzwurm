@@ -18,6 +18,7 @@ struct ScanView: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var isImporting = false
     @State private var isWide = false
+    @State private var confirmation: CaptureConfirmation.Moment?
 
     /// Steht die Systemleiste senkrecht am Rand, liegen Zurück, Fotoimport und Einstellungen dort.
     private var usesToolbar: Bool { toolbarEdge != nil }
@@ -26,7 +27,7 @@ struct ScanView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if camera.state == .denied || camera.state == .unavailable { unavailable } else { preview.ignoresSafeArea() }
+            if camera.state == .denied || camera.state == .unavailable { unavailable } else { preview.overlay { CaptureConfirmation(moment: confirmation) }.ignoresSafeArea() }
             if sizeClass == .regular, isWide {
                 // Aufgeklappt teilt das System die Bedienung am Falz: links einstellen, rechts auslösen.
                 ArrangementView {
@@ -57,8 +58,13 @@ struct ScanView: View {
         .toolbar(usesToolbar ? .automatic : .hidden, for: .navigationBar)
         .sensoryFeedback(.impact, trigger: camera.captureCount)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
+        .onChange(of: camera.captureCount) { withAnimation(.snappy(duration: 0.25)) { confirmation = .init(number: camera.captureCount, center: camera.pageCenter) } }
+        .task(id: confirmation?.number) {
+            guard confirmation != nil, (try? await Task.sleep(for: .seconds(1.4))) != nil else { return }
+            withAnimation(.easeOut(duration: 0.3)) { confirmation = nil }
+        }
         .onAppear { camera.onPhoto = { session.add($0) }; apply() }
-        .onDisappear { camera.stop() }
+        .onDisappear { camera.stop(); confirmation = nil }
         .onChange(of: settings.capturesAutomatically) { apply() }
         .onChange(of: settings.flash) { apply() }
         .photosPicker(isPresented: $picksPhotos, selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
@@ -133,7 +139,7 @@ struct ScanView: View {
         #if targetEnvironment(simulator)
         SimulatorPreview()
         #else
-        CameraPreview(camera: camera)
+        CameraPreview(camera: camera, isConfirming: confirmation != nil)
         #endif
     }
 
@@ -182,6 +188,49 @@ struct ScanView: View {
             Text(session.pages.count, format: .number).font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 5).frame(minWidth: 22, minHeight: 22).background(.tint, in: .capsule)
         }
         .animation(.snappy, value: session.pages.count)
+    }
+}
+
+/// Haken auf der aufgenommenen Seite. Ab jetzt prüft die App Ecken, Licht und Ausrichtung im Hintergrund.
+private struct CaptureConfirmation: View {
+    struct Moment: Equatable { var number: Int; var center: CGPoint? }
+    let moment: Moment?
+    @State private var size = CGSize(width: 240, height: 110)
+
+    var body: some View {
+        GeometryReader { proxy in
+            if let moment {
+                VStack(spacing: 12) {
+                    Image(systemName: "checkmark").font(.system(size: 29, weight: .bold)).foregroundStyle(.white).frame(width: 64, height: 64).background(.tint, in: .circle)
+                    Text("Wird automatisch optimiert").font(.subheadline.weight(.medium)).foregroundStyle(.white).multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 7).background(.black.opacity(0.55), in: .capsule)
+                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                .position(place(moment.center, in: proxy))
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+                .onAppear { AccessibilityNotification.Announcement(String(localized: "Wird automatisch optimiert")).post() }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Mitte der Seite, aber ganz im Bild und nie über dem Falz.
+    private func place(_ center: CGPoint?, in proxy: GeometryProxy) -> CGPoint {
+        var area = CGRect(origin: .zero, size: proxy.size)
+        let center = center ?? CGPoint(x: area.midX, y: area.midY)
+        for fold in proxy.reservedRegions(kind: .division, options: .includeInactive).map(\.frame) where fold.intersects(area) {
+            if fold.height > fold.width {
+                area = center.x < fold.midX ? CGRect(x: area.minX, y: area.minY, width: fold.minX - area.minX, height: area.height) : CGRect(x: fold.maxX, y: area.minY, width: area.maxX - fold.maxX, height: area.height)
+            } else {
+                area = center.y < fold.midY ? CGRect(x: area.minX, y: area.minY, width: area.width, height: fold.minY - area.minY) : CGRect(x: area.minX, y: fold.maxY, width: area.width, height: area.maxY - fold.maxY)
+            }
+        }
+        func fitted(_ value: CGFloat, _ from: CGFloat, _ to: CGFloat, _ length: CGFloat) -> CGFloat {
+            let margin = length / 2 + 16
+            return to - from > 2 * margin ? min(max(value, from + margin), to - margin) : (from + to) / 2
+        }
+        return CGPoint(x: fitted(center.x, area.minX, area.maxX, size.width), y: fitted(center.y, area.minY, area.maxY, size.height))
     }
 }
 
