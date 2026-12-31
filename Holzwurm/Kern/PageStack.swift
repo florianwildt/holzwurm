@@ -26,10 +26,24 @@ enum PageStack {
         // Das oberste Blatt liegt im Umriss des Stapels; ragt ein Fund deutlich hinaus, stammt seine Kante vom Untergrund.
         let fitting = found.filter { entry in
             entry.quality > 1.45 && misfit(entry.quad.corners, edges) < 0.08 && PageOutline.step(entry.quad) < 0.04 && entry.quad.area > quad.area * 0.5 && entry.quad.area < quad.area * 1.05 && text?.lines.areCut(by: entry.quad, width: w, height: h) != true
+                && text.map { isAligned(entry.quad, with: $0, width: w, height: h) } != false
         }
         // Sind mehrere fast gleich deutlich, ragen die größeren auf ein Blatt darunter; das oberste liegt innen.
         guard let best = fitting.map(\.quality).max() else { return nil }
         return fitting.filter { $0.quality > best - 0.1 }.min { $0.quad.area < $1.quad.area }?.quad
+    }
+
+    /// Schrift läuft entlang der Kanten ihres Blatts. Liegt ein Umriss schief dazu, stammen seine Kanten von einem Blatt darunter.
+    /// Wenige Zeilen verraten die Richtung nicht sicher.
+    private static func isAligned(_ quad: Quad, with text: (lines: PrintedLines, angle: CGFloat), width w: CGFloat, height h: CGFloat) -> Bool {
+        guard text.lines.count >= 4 else { return true }
+        let c = quad.corners.map { CGPoint(x: $0.x * w, y: $0.y * h) }
+        // Je zwei gegenüberliegende Seiten zusammen gleichen die Perspektive aus.
+        return (0..<2).contains { side in
+            let next = side + 1, across = (side + 2) % 4, last = (side + 3) % 4
+            let angle = atan2(c[next].y - c[side].y + c[across].y - c[last].y, c[next].x - c[side].x + c[across].x - c[last].x) - text.angle
+            return abs(angle - (angle / (.pi / 2)).rounded() * .pi / 2) < 6 * .pi / 180
+        }
     }
 
     /// Kein Blatt hat im Raum so schiefe Winkel oder so steile Absätze im Rand; dann stammen die Ecken oft von verschiedenen Blättern.

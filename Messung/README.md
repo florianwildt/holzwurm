@@ -405,3 +405,29 @@ Grenzen:
 - Das Protokoll jeder Aufnahme führt erkannte Blätter als „gleiches Blatt“.
 
 Dateien: [Wiedererkennung.swift](Wiedererkennung.swift), [wiedererkennung.sh](wiedererkennung.sh), [Doppelt.swift](Doppelt.swift), [doppelt.sh](doppelt.sh)
+
+## Sechste Reihe: verzerrte Seiten auf Papierstapeln (31. Dezember 2026)
+
+39 echte Aufnahmen auf dem iPhone, alle automatisch ausgelöst, keine wiederholt, alle scharf (kleinster Wert 0,69). Falsch zugeschnitten und stark verzerrt waren zwei Stapelfotos, 18 und 19.
+
+**Ursache:** Die Suche nach dem obersten Blatt stand dort auf der Kippe. Gespeichert wurde der Umriss des ganzen Stapels, und das Geradebiegen seiner Stufen verzog die Schrift. Auf dem Mac ließ sich das nachstellen: Foto 18 gelang aus dem vollen Foto, scheiterte aber an demselben Foto, das beim Laden auf 1600 Punkte verkleinert wurde. Foto 19 lieferte einen Umriss, der 10 Grad schief zur Schrift lag.
+
+**Geändert:**
+
+- Ein Umriss, der mehr als 6 Grad schief zur Schrift liegt, gilt nicht mehr als oberstes Blatt. Auf den vier Stapelfotos dieser Reihe wichen die richtigen Umrisse höchstens 1 Grad ab, die falschen 10 bis 13.
+- Findet sich kein oberstes Blatt, folgen zwei weitere Kantensuchen in anderer Größe.
+- Bleibt nur ein stark gewölbter und zugleich gestufter Umriss (Wölbung über 0,1, Stufe über 0,06), wird er als Rechteck ohne Geradebiegen ausgeschnitten. Unter allen 244 echten Fotos liegt der größte Wert eines Ergebnisses bei 0,07 und 0,03, echtes gewölbtes Papier ist also nicht betroffen.
+
+| | vorher | nachher |
+|---|---|---|
+| Fotos 18 und 19 aus vollem Foto, 2400 und 1600 Punkten richtig, sechs Fälle | 3 | 6 |
+| Foto 19 der vierten Reihe, bisher offen | falsch | richtig |
+| übrige 242 echte Fotos | | 241 unverändert, eines gleichwertig |
+| erzeugte Stapel 200–259, 400–459, 600–659 | 56, 52, 56 von 60 | 56, 52, 56 von 60 |
+| erzeugte Einzelblätter 1000–1299 | | 300 von 300 |
+
+Ob die Zuschnitte richtig sind, ist nach Augenschein beurteilt. Entwickelt wurde an denselben Fotos.
+
+**Wartezeit:** Auf den Stapelfotos 17 bis 19 dauerte es 5,7 bis 6,7 Sekunden bis zur Aufnahme. Bei 18 und 19 lief der genaue Blick zweimal, je rund zwei Sekunden, weil er schon beim Hinlegen des Blatts begann. Jetzt wartet er auf ein ruhiges Bild, höchstens eine Sekunde. Außerdem rechnet er die Masken nur einmal, und die Texterkennung läuft gleichzeitig. Auf dem Mac macht das wenig aus (33 Fotos im Mittel 0,62 statt 0,67 Sekunden, gleiche Ecken). Wie viel es auf dem iPhone bringt, ist noch nicht gemessen.
+
+**Automatik nachgestellt**, vierte Reihe: ruhig gehalten 49 von 49, in Bewegung 0, ohne Blatt 4, nach einem Blattwechsel 43 von 49, alles wie zuvor. Genau einmal aufgenommen wurden 48 statt 49 Seiten; die doppelte Aufnahme bei Foto 15 trat in vier Wiederholungen nicht wieder auf, mit dem alten Stand ebenso wenig.

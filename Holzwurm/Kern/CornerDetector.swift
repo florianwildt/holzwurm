@@ -51,26 +51,35 @@ enum CornerDetector {
 
     /// Findet den Umriss samt gewölbter Seiten; ohne brauchbare Maske zählt die Suche nach geraden Kanten.
     /// `checksCorners` prüft jede Ecke noch einmal einzeln; die schnelle erste Vorschau verzichtet darauf.
-    static func thorough(_ image: CGImage, deep: Bool = false, checksCorners: Bool = true) async -> Quad? {
+    /// `expectsStack`: Der schnelle Blick deutet auf einen Papierstapel; dann läuft die Texterkennung gleich nebenher mit.
+    static func thorough(_ image: CGImage, deep: Bool = false, checksCorners: Bool = true, expectsStack: Bool = false) async -> Quad? {
         let base = ImageTools.scaled(image, maxDimension: 1600)
-        if let best = await outlines(base).max(by: { $0.score < $1.score }) {
+        let lines = expectsStack ? Task.detached(priority: .userInitiated) { await PrintedLines(in: base) } : nil
+        defer { lines?.cancel() }
+        let masks = await masks(base)
+        if let best = await outlines(base, masks).max(by: { $0.score < $1.score }) {
             let quad = await reconsidered(best.quad, in: base)
             guard checksCorners else { return finished(quad, in: base) }
-            if let top = await topSheet(quad, in: base) { return finished(top, in: base) }
+            if let top = await topSheet(quad, in: base, masks, lines) { return finished(top, in: base) }
             return finished(await cornerChecked(quad, in: base), in: base)
         }
         return await straightEdges(image, deep: deep)
     }
 
     private static func finished(_ quad: Quad, in base: CGImage) -> Quad {
-        PageOutline.withoutFalseWaves(EdgeBitmap(base)?.trimmed(quad) ?? quad)
+        PageOutline.withoutDistortion(PageOutline.withoutFalseWaves(EdgeBitmap(base)?.trimmed(quad) ?? quad), aspect: CGFloat(base.width) / CGFloat(base.height))
     }
 
     /// Löst das oberste Blatt aus einem Stapel heller Blätter; nil, wenn der Umriss schon zu einem einzelnen Blatt passt.
-    private static func topSheet(_ quad: Quad, in base: CGImage) async -> Quad? {
+    private static func topSheet(_ quad: Quad, in base: CGImage, _ found: [Mask], _ reading: Task<PrintedLines, Never>?) async -> Quad? {
         guard let edges = EdgeBitmap(base), PageStack.isDoubtful(quad, in: edges) else { return nil }
-        let handler = ImageRequestHandler(base), page = await DocumentVision.shared.page(handler, withMask: true)?.mask
-        return PageStack.topSheet([page].compactMap { $0 } + (await foregrounds(base, handler).map(\.mask)), in: edges, lines: await PrintedLines(in: base), insteadOf: quad)
+        let masks = found.map(\.mask), lines = if let reading { await reading.value } else { await PrintedLines(in: base) }
+        if let top = PageStack.topSheet(masks, in: edges, lines: lines, insteadOf: quad) { return top }
+        // Bei Weiß auf Weiß entscheidet oft das Bildrauschen; in anderer Größe hebt sich das oberste Blatt manchmal doch ab.
+        for size: CGFloat in [1450, 1300] {
+            if let edges = EdgeBitmap(ImageTools.scaled(base, maxDimension: size)), let top = PageStack.topSheet(masks, in: edges, lines: lines, insteadOf: quad) { return top }
+        }
+        return nil
     }
 
     /// Neben hellen Gegenständen, etwa weißen Tasten, rutscht eine Ecke leicht vom Papier ab. Passt sie nach dem Verlängern der Seiten
@@ -112,11 +121,11 @@ enum CornerDetector {
         var stepPenalty: CGFloat { 1.5 * max(step - 0.05, 0) }
     }
 
-    private static func outlines(_ base: CGImage) async -> [Candidate] {
-        var candidates = await outlines(base, isEven: false)
+    private static func outlines(_ base: CGImage, _ known: [Mask]? = nil) async -> [Candidate] {
+        var candidates = await outlines(base, known, isEven: false)
         // Unsicher: Schattenkanten sehen dann oft wie Papierränder aus. Ein zweiter Blick auf das gleichmäßig ausgeleuchtete Bild hilft.
         if (candidates.map(\.score).max() ?? 0) < 1.5, let even = ImageTools.evenlyLit(base) {
-            let all = candidates + (await outlines(even, isEven: true))
+            let all = candidates + (await outlines(even, nil, isEven: true))
             guard let edges = EdgeBitmap(even) else { return all }
             let largest = all.map(\.quad.area).max() ?? 1
             candidates = all.map { candidate in
@@ -152,12 +161,17 @@ enum CornerDetector {
         }
     }
 
-    private static func outlines(_ base: CGImage, isEven: Bool) async -> [Candidate] {
+    private typealias Mask = (mask: PageMask, source: Candidate.Source)
+
+    private static func masks(_ base: CGImage) async -> [Mask] {
+        let handler = ImageRequestHandler(base), page = await DocumentVision.shared.page(handler, withMask: true)?.mask
+        return [page].compactMap { $0.map { ($0, .page) } } + (await foregrounds(base, handler))
+    }
+
+    private static func outlines(_ base: CGImage, _ known: [Mask]?, isEven: Bool) async -> [Candidate] {
         guard let edges = EdgeBitmap(base) else { return [] }
-        let handler = ImageRequestHandler(base), aspect = CGFloat(base.width) / CGFloat(base.height)
-        var masks: [(mask: PageMask, source: Candidate.Source)] = []
-        if let mask = await DocumentVision.shared.page(handler, withMask: true)?.mask { masks.append((mask, .page)) }
-        for found in await foregrounds(base, handler) { masks.append((found.mask, found.source)) }
+        let aspect = CGFloat(base.width) / CGFloat(base.height)
+        var masks = if let known { known } else { await masks(base) }
         if masks.count > 1, masks[0].source == .page, masks[0].mask.overlap(masks[1].mask) < 0.985, let both = masks[0].mask.intersection(masks[1].mask) { masks.append((both, .both)) }
         var candidates = masks.compactMap { entry -> Candidate? in
             guard var found = PageOutline.quad(from: entry.mask, aspect: aspect) else { return nil }

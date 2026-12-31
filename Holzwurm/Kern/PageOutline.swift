@@ -173,6 +173,22 @@ enum PageOutline {
         (quad.bends ?? []).reduce(0) { most, side in (3..<side.count - 3).reduce(most) { max($0, abs(side[$1 + 1] - side[$1 - 1])) } }
     }
 
+    /// So stark gewölbt und zugleich gestuft ist kein Blatt: Das ist der Umriss mehrerer Blätter, und Geradebiegen würde die Schrift
+    /// verzerren. Dann lieber das kleinste Rechteck darum, mit etwas mehr Rand.
+    static func withoutDistortion(_ quad: Quad, aspect: CGFloat) -> Quad {
+        guard step(quad) > 0.06, (quad.bends ?? []).joined().contains(where: { abs($0) > 0.1 }) else { return quad }
+        let points = quad.outline().map { CGPoint(x: $0.x * aspect, y: $0.y) }
+        let boxes = (0..<90).map { degree -> (area: CGFloat, corners: [CGPoint]) in
+            let angle = CGFloat(degree) * .pi / 180, u = CGPoint(x: cos(angle), y: sin(angle)), v = CGPoint(x: -u.y, y: u.x)
+            let along = points.map { $0.x * u.x + $0.y * u.y }, across = points.map { $0.x * v.x + $0.y * v.y }
+            let a = along.min()!, b = along.max()!, c = across.min()!, d = across.max()!
+            return ((b - a) * (d - c), [(a, c), (b, c), (b, d), (a, d)].map { CGPoint(x: ($0.0 * u.x + $0.1 * v.x) / aspect, y: $0.0 * u.y + $0.1 * v.y) })
+        }
+        // Außerhalb des Fotos gibt es nichts zu zeigen; gerade zum Bildrand passt immer ein Rechteck.
+        let fitting = boxes.dropFirst().filter { $0.corners.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) } } + boxes.prefix(1)
+        return CornerDetector.ordered(fitting.min { $0.area < $1.area }!.corners.map { CGPoint(x: min(max($0.x, 0), 1), y: min(max($0.y, 0), 1)) })
+    }
+
     /// Papier wölbt sich in ruhigen Bögen, ein gefalteter Brief wechselt höchstens zweimal die Richtung. Schlängelt sich eine Seite öfter,
     /// ohne dass die gegenüberliegende das auch tut, folgt sie etwa dem Aufdruck eines hellen Blatts darunter und würde die Schrift
     /// verbiegen; sie gilt dann als gerade.

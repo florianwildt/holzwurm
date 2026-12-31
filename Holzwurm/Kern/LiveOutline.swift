@@ -15,8 +15,10 @@ actor LiveOutline {
     private var look: Task<Void, Never>?
     private var lost = 0, round = 0
     private var waiting: ContinuousClock.Instant?
+    /// Winziges Graubild davor; daran zeigt sich, ob gerade ein Blatt hingelegt oder die Kamera geschwenkt wird.
+    private var last: [UInt8] = []
 
-    func reset() { look?.cancel(); look = nil; known = nil; waiting = nil; lost = 0; round += 1 }
+    func reset() { look?.cancel(); look = nil; known = nil; waiting = nil; last = []; lost = 0; round += 1 }
 
     /// `quarterTurns`: Drehung im Uhrzeigersinn, mit der das Kamerabild aufrecht steht. So urteilt der genaue Blick wie später beim Foto.
     func update(_ finding: CornerDetector.Finding?, in picture: CIImage, quarterTurns: Int = 0) -> Result {
@@ -37,20 +39,31 @@ actor LiveOutline {
         if look == nil {
             guard let finding, finding.confidence < 0.9 || PageStack.isDoubtful(finding.quad, width: size.width, height: size.height) else { waiting = nil; return .found(finding) }
         }
-        startLook(picture, quarterTurns)
         let start = waiting ?? .now
         waiting = start
+        // Ein Blick auf ein bewegtes Bild ist nach zwei Sekunden Rechnen wertlos; zittert die Kamera länger, beginnt er trotzdem.
+        if look == nil, isCalm(picture) || ContinuousClock.now - start > .seconds(1) {
+            startLook(picture, quarterTurns, expectsStack: finding.map { PageStack.isDoubtful($0.quad, width: size.width, height: size.height) } ?? false)
+        }
         // Findet auch der genaue Blick nichts oder ist die Kamera lange unruhig, zählt wieder der schnelle Fund.
         return ContinuousClock.now - start < .seconds(6) ? .checking : .found(finding)
     }
 
-    private func startLook(_ picture: CIImage, _ quarterTurns: Int) {
+    private func startLook(_ picture: CIImage, _ quarterTurns: Int, expectsStack: Bool = false) {
         guard look == nil, let small = Self.rendered(picture, 480), let base = Self.rendered(picture, 1600) else { return }
         let round = round
         look = Task.detached(priority: .userInitiated) { [weak self] in
-            let quad = await CornerDetector.thorough(ImageTools.rotated(base, quarterTurns: quarterTurns))?.rotated(-quarterTurns)
+            let quad = await CornerDetector.thorough(ImageTools.rotated(base, quarterTurns: quarterTurns), expectsStack: expectsStack)?.rotated(-quarterTurns)
             await self?.finish(quad, small, round)
         }
+    }
+
+    private func isCalm(_ picture: CIImage) -> Bool {
+        guard let small = Self.rendered(picture, 96), let tiny = ImageTools.resized(small, width: 48, height: 48, gray: true), let data = tiny.dataProvider?.data as Data? else { return true }
+        let now = (0..<48).flatMap { data[($0 * tiny.bytesPerRow)..<($0 * tiny.bytesPerRow + 48)] }, old = last
+        last = now
+        guard old.count == now.count else { return false }
+        return zip(old, now).count { abs(Int($0) - Int($1)) > 24 } < now.count / 16
     }
 
     private func finish(_ quad: Quad?, _ picture: CGImage, _ round: Int) {
