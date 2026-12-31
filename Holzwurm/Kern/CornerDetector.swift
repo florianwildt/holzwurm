@@ -136,9 +136,14 @@ enum CornerDetector {
             guard var found = PageOutline.quad(from: entry.mask, aspect: aspect) else { return nil }
             var fit = edges.fitted(found.quad)
             // Läuft ein Kabel oder eine Tischfuge in eine Ecke, rutscht sie an deren Ende. So dünne Anhängsel sind kein Papier.
-            if let bare = PageMask(cleaned: entry.mask.inside), let other = PageOutline.quad(from: bare, aspect: aspect), other.quad.distance(to: found.quad) >= 0.015,
-               let bareFit = edges.fitted(other.quad), bareFit.quad.distance(to: fit?.quad ?? found.quad) >= 0.015,
-               bareFit.support + 0.5 * other.regularity > (fit?.support ?? 0) + 0.5 * found.regularity - 0.01 { (found, fit) = (other, bareFit) }
+            // Gröber wird nur gereinigt, wenn feiner nichts ändert, sonst rundet es echte Ecken ab.
+            for radius in [3, 5] {
+                guard let bare = PageMask(cleaned: entry.mask.inside, radius: radius), let other = PageOutline.quad(from: bare, aspect: aspect), other.quad.distance(to: found.quad) >= 0.015,
+                      let bareFit = edges.fitted(other.quad), bareFit.quad.distance(to: fit?.quad ?? found.quad) >= 0.015,
+                      bareFit.support + 0.5 * other.regularity > (fit?.support ?? 0) + 0.5 * found.regularity - 0.01 else { continue }
+                (found, fit) = (other, bareFit)
+                break
+            }
             let quad = fit?.quad ?? found.quad
             var candidate = Candidate(quad: quad, support: fit?.support ?? 0, regularity: found.regularity, step: PageOutline.step(quad), source: entry.source, isEven: isEven)
             candidate.score = candidate.support + 0.5 * candidate.regularity - candidate.stepPenalty + candidate.trust
