@@ -119,6 +119,32 @@ Entwickelt wurde mit den Bildern 3000 bis 3099 (Unternehmen vorher 98, nachher 1
 
 Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-811fef1.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-811fef1.jsonl)
 
+## Dritter Stand: Kern-Commit `bfa8da2`
+
+31. Dezember 2026, derselbe Mac, derselbe Bildgenerator, dieselben Kriterien. Anlass waren die beiden Fehler der Bilder 9098 und 9142.
+
+- **9098:** Eine dünne helle Linie im Hintergrund lief in die Papierecke, und die Ecke rutschte an deren Ende. Solche dünnen Anhängsel zählen jetzt nicht mehr zum Papier.
+- **9142:** Die große Kopfzeile war richtig gelesen, das Kleingedruckte zweimal falsch, und die Mehrheit gewann. Schreibweisen, die die Texterkennung leicht verwechselt (rn und m, l, I und 1, 0 und O), zählen jetzt zusammen, und die größte gilt.
+
+| | Bilder 1000–1299 | Bilder 9000–9299 | Neue Bilder 20000–20299 |
+|---|---|---|---|
+| Ecken, unversehrte Blätter | 270 von 270 | 270 von 270 | 270 von 270 |
+| Ecken, umgeknickte Papierecke | 30 von 30 | 30 von 30 | 30 von 30 |
+| Dokumenttyp | 300 von 300 | 300 von 300 | 300 von 300 |
+| Belegdatum | 300 von 300 | 300 von 300 | 299 von 300 |
+| Unternehmen | 300 von 300 | 300 von 300 | 300 von 300 |
+| Alle drei Angaben ohne Sprachmodell | 300 von 300 | 300 von 300 | 298 von 300 |
+
+Nur die neue Reihe war vorher unbenutzt; bei den beiden anderen waren die Fehler bekannt. Alle drei Angaben zusammen stimmten dort bei 299 von 300 Belegen, mit 95 % Sicherheit liegt die wahre Quote bei Bildern dieser Art zwischen 98,1 und 99,9 %. Für die Ecken auf unversehrten Blättern sind es 98,6 bis 100 %. Apple Vision fand dort 265 von 270 Mal alle Ecken. Auch hier gilt: derselbe Generator, dieselben erfundenen Unternehmen und Texte.
+
+**Fehler der neuen Reihe:** Bei Bild 20145 las Vision die Zeile mit dem Rechnungsdatum nicht. Die App nahm das einzige andere Datum, die Fälligkeit.
+
+Zusätzlich wurden Linien von zufälligen Papierecken aus ins Bild gezeichnet (5 bis 26 Pixel breit, verschieden hell). Falsche Ecken auf je 200 Bildern: in der Entwicklungsreihe 5000 bis 5199 vorher 32, nachher 3; auf den Bildern 6000 bis 6199, an denen nichts eingestellt wurde, vorher 38, nachher 2. Diese Probe gehört nicht zu `messen.sh`.
+
+Gemessen wurde in einem sauberen Klon des Commits, jede Reihe einmal. Keine Texterkennung blieb leer. Gegenüber `811fef1` änderten sich in den beiden alten Reihen nur die Ecken von Bild 9098. Die Eckabstände wurden mit einem zweiten Programm nachgerechnet.
+
+Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-bfa8da2.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-bfa8da2.jsonl), [Bilder 20000–20299](Ergebnisse/bilder-20000-300-bfa8da2.jsonl)
+
 ## Wiederholen
 
 ```bash
