@@ -145,6 +145,34 @@ Gemessen wurde in einem sauberen Klon des Commits, jede Reihe einmal. Keine Text
 
 Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-bfa8da2.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-bfa8da2.jsonl), [Bilder 20000–20299](Ergebnisse/bilder-20000-300-bfa8da2.jsonl)
 
+## Vierter Stand: Kern-Commit `bc8263b`
+
+31. Dezember 2026, derselbe Mac, derselbe Bildgenerator, dieselben Kriterien. Anlass war der Fehler bei Bild 20145.
+
+- **Ausgelassene Zeilen:** Apples schnelle Suche nach Schriftstellen (`DetectTextRectanglesRequest`) fand die fehlende Zeile. Stellen, zu denen kein Text vorliegt, werden jetzt als enger Ausschnitt nachgelesen.
+- **Fristen:** Ein Datum, dessen Beschriftung nur Fälligkeit, Gültigkeit, Lieferfrist oder Geburt nennt, gilt nie mehr als Belegdatum. Bleibt keines übrig, verwendet die App wie bisher bei Belegen ohne Datum den Tag des Scans.
+
+| | Bilder 1000–1299 | Bilder 9000–9299 | Bilder 20000–20299 | Neue Bilder 50000–50299 |
+|---|---|---|---|---|
+| Ecken, unversehrte Blätter | 270 von 270 | 270 von 270 | 270 von 270 | 270 von 270 |
+| Ecken, umgeknickte Papierecke | 30 von 30 | 30 von 30 | 30 von 30 | 30 von 30 |
+| Dokumenttyp | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| Belegdatum | 300 von 300 | 300 von 300 | 300 von 300 | 299 von 300 |
+| Unternehmen | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| Alle drei Angaben ohne Sprachmodell | 300 von 300 | 300 von 300 | 299 von 300 | 299 von 300 |
+
+Nur die neue Reihe war vorher unbenutzt. Alle drei Angaben zusammen stimmten dort bei 299 von 300 Belegen, mit 95 % Sicherheit liegt die wahre Quote bei Bildern dieser Art zwischen 98,1 und 99,9 %. Apple Vision fand dort auf den unversehrten Blättern 263 von 270 Mal alle Ecken. Auch hier gilt: derselbe Generator, dieselben erfundenen Unternehmen und Texte.
+
+**Fehler der neuen Reihe:** Bei Bild 50004 hängte Vision dem Belegdatum eine Ziffer an („2026-03-081“). Die App nahm das Datum der Rechnung, auf die sich die Gutschrift bezieht. Dieser Fehler ist mit diesem Stand nicht behoben.
+
+**Nicht behoben ist auch:** Fehlt das Belegdatum, kann die App weiterhin das Datum eines erwähnten anderen Belegs oder Termins nehmen, etwa „Ihre Bestellung vom …“.
+
+Entwickelt wurde mit den Bildern 40000 bis 40399; dort war das Datum vorher und nachher 400 von 400 Mal richtig. Weil Vision selten eine Zeile auslässt, wurde dort zusätzlich die Zeile mit dem Belegdatum aus dem gelesenen Text entfernt. Ohne sie blieb das Datum vorher bei 97, nachher bei 264 von 400 Belegen leer; Fristen nahm die App nachher in keinem Fall mehr. Der zweite Blick kostete dort im Mittel 0,02 Sekunden je Seite. Diese Probe gehört nicht zu `messen.sh`.
+
+Gemessen wurde in einem sauberen Klon des Commits, jede Reihe einmal. Keine Texterkennung blieb leer. Gegenüber `bfa8da2` änderte sich in den drei alten Reihen bei Ecken und Angaben nur das Datum von Bild 20145; auf fünf Bildern wurden zusätzliche Zeilen gelesen. Die Eckabstände wurden mit einem zweiten Programm nachgerechnet.
+
+Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-bc8263b.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-bc8263b.jsonl), [Bilder 20000–20299](Ergebnisse/bilder-20000-300-bc8263b.jsonl), [Bilder 50000–50299](Ergebnisse/bilder-50000-300-bc8263b.jsonl)
+
 ## Wiederholen
 
 ```bash
