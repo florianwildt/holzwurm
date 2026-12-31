@@ -100,3 +100,49 @@ Beim Zuschnitt setzte die Prüfung Scanner Pro knapp vor Holzwurm, weil Holzwurm
 - Der Druck kann den Inhalt versetzen. Das benachteiligt Apps, die etwas außerhalb schneiden, und schont solche, die innerhalb schneiden.
 
 Die Scans werden nicht veröffentlicht, weil auf dem Stapel private Unterlagen lesbar sind. Rohdaten: [Ergebnisse/papier-10.jsonl](Ergebnisse/papier-10.jsonl).
+
+## Runde 3: neuer Holzwurm gegen die alten Scans der anderen Apps
+
+Stand: 31. Dezember 2026. Holzwurm hat dieselben zehn Blätter noch einmal gescannt (sechste Reihe, 39 Aufnahmen). Die Scans der anderen vier Apps stammen unverändert aus Runde 2. Gemessen ist die PDF, die Holzwurm auf dem iPhone abgelegt hat, also vor der späteren Korrektur der Stapelsuche.
+
+**Auswahl:** Viele Fotos der Reihe sind absichtlich schräg aufgenommen. Gewertet wird je Blatt das Foto mit der kleinsten Kameraneigung, berechnet aus der Lage des Blatts im Originalfoto. Die zehn gewählten Fotos sind höchstens 4,7 Grad geneigt: Seiten 6, 15, 22, 24, 16, 8, 35, 30, 28 und 37 für Blatt 1 bis 10. Bei Seite 20 ließ sich die Neigung nicht berechnen. Die Auswahl entstand nach der ersten Messung, folgt aber nur dem Winkel. Mit der alten Regel, dem ersten Scan je Blatt, ist die Trefferzahl gleich.
+
+| Größter Eckabstand | Holzwurm neu | Holzwurm Runde 2 | Scanner Pro | QuickScan | Dateien | Notizen |
+|---|---|---|---|---|---|---|
+| 1 Holztisch | 0,36 % | 0,90 % | 0,76 % | 0,62 % | 1,39 % | 1,34 % |
+| 2 dunkle Fläche * | 1,06 % | 0,83 % | 0,96 % | 3,23 % | 3,52 % | 4,08 % |
+| 3 helle Fläche | 0,41 % | 0,91 % | 1,46 % | 0,97 % | 1,82 % | 1,20 % |
+| 4 gemustert | 0,53 % | 0,43 % | 0,82 % | 0,16 % | 1,01 % | 0,93 % |
+| 5 Papierstapel | **0,44 %** | 19,8 % | 14,7 % | 19,0 % | 19,9 % | 20,1 % |
+| 6 zerknüllt * | 1,08 % | 2,84 % | 2,69 % | 4,49 % | 5,75 % | 6,66 % |
+| 7 Ecke geknickt (nicht gezählt) | 2,10 % | 3,41 % | 1,76 % | 3,35 % | 10,4 % | 11,3 % |
+| 8 gefaltet * | 1,25 % | 1,11 % | 1,55 % | 2,51 % | 3,69 % | 3,23 % |
+| 9 zwischen Gegenständen | 0,32 % | 0,43 % | 0,79 % | 0,19 % | 0,96 % | 0,66 % |
+| 10 wenig Licht | 0,61 % | 0,73 % | 0,87 % | 0,46 % | 1,26 % | 1,73 % |
+| **richtig (höchstens 1,5 %), ohne Blatt 7** | **9 von 9** | 7 | 6 | 5 | 4 | 4 |
+| Median der glatten Blätter 1, 3, 4, 9, 10 | 0,41 % | 0,73 % | 0,82 % | 0,46 % | 1,26 % | 1,20 % |
+| wiedergefundene Zeilen, alle zehn Blätter | 297 von 316 | 291 | 297 | 294 | 294 | 295 |
+
+\* Papier nicht eben, der Maßstab ist dort ungenau (siehe Runde 2).
+
+- **Papierstapel:** Nur Holzwurm schneidet das oberste Blatt sauber aus. Alle anderen Apps nehmen fremdes Papier mit.
+- **Glatte Blätter:** Holzwurm und QuickScan liegen gleichauf; auf den Blättern 4, 9 und 10 ist QuickScan genauer.
+- **Lesbarkeit:** kein nennenswerter Unterschied.
+
+**Sichtprüfung:** Je Blatt lagen die fünf Scans zufällig gemischt nebeneinander, das Urteil stand vor dem Auflösen fest. Ergebnis gut / leichte Mängel / schlecht: Holzwurm 9 / 1 / 0, Scanner Pro 9 / 0 / 1, QuickScan 6 / 3 / 1, Dateien und Notizen je 1 / 7 / 2. Der Maßstab ist strenger als in Runde 2, die Zahlen sind nicht vergleichbar. Auf den Blättern 9 und 10 hat Holzwurm die Schatten am saubersten entfernt. Auf Blatt 6 sieht Scanner Pro ruhiger aus, dort bleiben bei Holzwurm farbige Falten.
+
+**Fehler von Holzwurm, die dabei auffielen:**
+
+- **Blatt 4:** Die glatte Ecke unten rechts ist weiß übermalt, das Wort „Teppich)“ fehlt. Das Füllen umgeknickter Ecken griff, obwohl nichts geknickt ist. Keine andere App verliert dort Inhalt.
+- **Blätter 2 und 7:** Die Tabellenzeilen haben zwischen Text und Betrag eine Stufe.
+
+### Grenzen
+
+- **Holzwurm hatte einen Vorteil.** Es wurde zwischen Runde 2 und der sechsten Reihe an genau diesen zehn Blättern verbessert und mehrfach geprüft. Die anderen Apps hatten einen Durchgang. Wie gut Holzwurm auf unbekannten Blättern abschneidet, zeigt das nicht.
+- Von Holzwurm lagen je Blatt drei bis sieben Fotos vor, aus denen das geradeste gewählt wurde. Wie gerade die Kamera bei den anderen Apps gehalten wurde, ist unbekannt.
+- Nicht gleichzeitig gescannt: Licht und Lage der Blätter können sich verändert haben.
+- Von den schrägen Stapelfotos derselben Reihe waren zwei falsch zugeschnitten (18 und 19). Das ist inzwischen behoben, hier aber nicht gewertet.
+- Neun Blätter sind wenig: Gegen Scanner Pro (9 zu 6) und QuickScan (9 zu 5) ist die Trefferzahl statistisch nicht gesichert (gepaarter Test: p = 0,25 und 0,13).
+- Messung und Sichtprüfung stammen von Claude (Opus 5.6). Die Sichtprüfung war nicht unabhängig, der Stil einzelner Apps ist erkennbar.
+
+Rohdaten aller 39 Aufnahmen: [Ergebnisse/papier-reihe6.jsonl](Ergebnisse/papier-reihe6.jsonl).
