@@ -1,4 +1,5 @@
 import CoreGraphics
+import Dispatch
 import Foundation
 
 /// Liegt eine Seite auf weiteren hellen Blättern, zeigt die Maske den Umriss des ganzen Stapels. Gesucht wird dann das oberste Blatt:
@@ -11,12 +12,20 @@ enum PageStack {
         let w = CGFloat(edges.width), h = CGFloat(edges.height), text = lines.mainText(width: w, height: h)
         // Strenger getrennt nach Richtung fallen Zeilen eines schräg darunter liegenden Blatts heraus.
         let texts = [0.11, 0.05].compactMap { lines.mainText(width: w, height: h, tolerance: $0) }
-        let around = texts.enumerated().filter { $0.offset == 0 || $0.element.lines.count < texts[0].lines.count }.flatMap { _, text in
-            text.lines.portions(angle: text.angle, width: w, height: h).flatMap { edges.sheets(around: $0.points(width: w, height: h), angle: text.angle) }
+        let portions = texts.enumerated().filter { $0.offset == 0 || $0.element.lines.count < texts[0].lines.count }.flatMap { _, text in
+            text.lines.portions(angle: text.angle, width: w, height: h).map { (points: $0.points(width: w, height: h), angle: text.angle) }
         }
-        let found = masks.flatMap { mask in sheets(mask, edges) + around.compactMap { settled($0, mask, edges) } }
+        let around = portions.parallelMap { edges.sheets(around: $0.points, angle: $0.angle) }.flatMap { $0 }
+        let corners = masks.map { sheets($0, edges) }, candidates = around + corners.flatMap { $0 }
+        let fits = candidates.parallelMap { settled($0, edges) }
+        var found: [(quad: Quad, quality: CGFloat)] = [], start = around.count
+        for (mask, own) in zip(masks, corners) {
+            found += (fits[..<around.count] + fits[start..<start + own.count]).compactMap { best($0, mask) }
+            start += own.count
+        }
+        // Das oberste Blatt liegt im Umriss des Stapels; ragt ein Fund deutlich hinaus, stammt seine Kante vom Untergrund.
         let fitting = found.filter { entry in
-            entry.quality > 1.45 && misfit(entry.quad.corners, edges) < 0.08 && PageOutline.step(entry.quad) < 0.04 && entry.quad.area > quad.area * 0.5 && text?.lines.areCut(by: entry.quad, width: w, height: h) != true
+            entry.quality > 1.45 && misfit(entry.quad.corners, edges) < 0.08 && PageOutline.step(entry.quad) < 0.04 && entry.quad.area > quad.area * 0.5 && entry.quad.area < quad.area * 1.05 && text?.lines.areCut(by: entry.quad, width: w, height: h) != true
         }
         // Sind mehrere fast gleich deutlich, ragen die größeren auf ein Blatt darunter; das oberste liegt innen.
         guard let best = fitting.map(\.quality).max() else { return nil }
@@ -43,22 +52,22 @@ enum PageStack {
         return 5 * max(abs(projection.skew(width: w, height: h)) - 0.02, 0) + 4 * max(shape - 0.03, 0)
     }
 
-    private static func sheets(_ mask: PageMask, _ edges: EdgeBitmap) -> [(quad: Quad, quality: CGFloat)] {
+    private static func sheets(_ mask: PageMask, _ edges: EdgeBitmap) -> [Quad] {
         let w = CGFloat(edges.width), h = CGFloat(edges.height), corners = corners(of: mask, aspect: w / h).map { CGPoint(x: $0.x * w, y: $0.y * h) }, c = corners.count
         guard c >= 3 else { return [] }
         // Von jeder Ecke aus Strahlen in alle Richtungen: Wie durchgehend liegt eine Kante darunter? `ahead` läuft im Uhrzeigersinn um das Blatt.
         let steps = 720, unit = 2 * CGFloat.pi / CGFloat(steps), directions = (0..<steps).map { CGPoint(x: cos(CGFloat($0) * unit), y: sin(CGFloat($0) * unit)) }
-        let ahead = corners.map { p in directions.map { edges.ray(from: p, $0, outward: 1) } }, back = corners.map { p in directions.map { edges.ray(from: p, $0, outward: -1) } }
+        let rays = (corners.map { ($0, 1) } + corners.map { ($0, -1) }).parallelMap { p, outward in directions.map { edges.ray(from: p, $0, outward: outward) } }, ahead = Array(rays[..<c]), back = Array(rays[c...])
         func step(_ p: CGPoint, _ q: CGPoint) -> Int { (Int((atan2(q.y - p.y, q.x - p.x) / unit).rounded()) + steps) % steps }
         func share(_ ray: [Float], _ length: CGFloat) -> CGFloat {
             let k = Int(length / EdgeBitmap.rayStep)
             return k < 4 || k >= ray.count + 3 ? 0 : CGFloat(ray[min(k, ray.count - 1)]) / CGFloat(k)
         }
-        var found: [(quad: Quad, score: CGFloat)] = []
-        for middle in 0..<c { for before in 1..<c - 1 { for after in 1..<c - before {
+        let triples = (0..<c).flatMap { middle in (1..<c - 1).flatMap { before in (1..<c - before).map { (middle, before, $0) } } }
+        let found = triples.parallelMap { middle, before, after -> (quad: Quad, score: CGFloat)? in
             let i = (middle + c - before) % c, j = (middle + after) % c, a = corners[i], b = corners[middle], d = corners[j]
             let first = hypot(a.x - b.x, a.y - b.y), second = hypot(d.x - b.x, d.y - b.y)
-            guard min(first, second) > 0.2 * max(w, h) else { continue }
+            guard min(first, second) > 0.2 * max(w, h) else { return nil }
             // Die vierte Ecke liegt gegenüber der mittleren, ungefähr wie in einem Parallelogramm.
             let guess = CGPoint(x: a.x + d.x - b.x, y: a.y + d.y - b.y), towardsA = step(a, guess), towardsD = step(d, guess)
             var best: (score: CGFloat, corner: CGPoint) = (0.6, .zero)
@@ -72,25 +81,29 @@ enum PageStack {
                 let score = edge - misfit([a, b, d, e].map { CGPoint(x: $0.x / w, y: $0.y / h) }, edges)
                 if score > best.score { best = (score, e) }
             } }
-            guard best.corner != .zero else { continue }
+            guard best.corner != .zero else { return nil }
             let quad = CornerDetector.ordered([a, b, d, best.corner].map { CGPoint(x: $0.x / w, y: $0.y / h) })
-            guard quad.isConvex, quad.area > 0.03 else { continue }
-            found.append((quad, best.score + (share(ahead[i][step(a, b)], first) + share(ahead[middle][step(b, d)], second)) / 2))
-        } } }
-        return found.sorted { $0.score > $1.score }.prefix(16).compactMap { settled($0.quad, mask, edges) }
+            guard quad.isConvex, quad.area > 0.03 else { return nil }
+            return (quad, best.score + (share(ahead[i][step(a, b)], first) + share(ahead[middle][step(b, d)], second)) / 2)
+        }.compactMap { $0 }
+        return found.sorted { $0.score > $1.score }.prefix(16).map(\.quad)
     }
 
     /// Legt das Viereck auf die Kanten und bewertet, wie deutlich und wie blattförmig es ist.
-    private static func settled(_ quad: Quad, _ mask: PageMask, _ edges: EdgeBitmap) -> (quad: Quad, quality: CGFloat)? {
+    private static func settled(_ quad: Quad, _ edges: EdgeBitmap) -> [(quad: Quad, quality: CGFloat)] {
         // Neben der schwachen Kante liegt oft Schrift; je nach Suchbreite trifft ein anderer Anlauf besser.
         [0.02, 0.012, 0.006].flatMap { reach -> [Quad] in
             guard let first = edges.fitted(quad, reach: reach)?.quad else { return [] }
             return [first, edges.fitted(first, reach: 0.006)?.quad].compactMap { $0 }
         }.map { quad in
-            let sides = edges.clarity(quad), outside = quad.corners.map { mask.distance(to: $0) }.max() ?? 0
-            // Eine Ecke neben dem Papier gehört zu keinem Blatt.
-            return (quad, sides.min()! + sides.reduce(0, +) / 4 - 2 * misfit(quad.corners, edges) - 10 * max(outside - 0.008, 0))
-        }.max { $0.1 < $1.1 }
+            let sides = edges.clarity(quad)
+            return (quad, sides.min()! + sides.reduce(0, +) / 4 - 2 * misfit(quad.corners, edges))
+        }
+    }
+
+    /// Eine Ecke neben dem Papier gehört zu keinem Blatt.
+    private static func best(_ fits: [(quad: Quad, quality: CGFloat)], _ mask: PageMask) -> (quad: Quad, quality: CGFloat)? {
+        fits.map { fit in (fit.quad, fit.quality - 10 * max((fit.quad.corners.map { mask.distance(to: $0) }.max() ?? 0) - 0.008, 0)) }.max { $0.1 < $1.1 }
     }
 
     /// Alle nach außen zeigenden Ecken des Umrisses, auch die kleinen, mit denen ein Blatt nur knapp über das andere ragt.
@@ -127,8 +140,7 @@ extension EdgeBitmap {
             guard c.x > 0, c.y > 0, c.x < CGFloat(width), c.y < CGFloat(height) else { break }
             for i in lines.indices {
                 let o = CGFloat(i - reach - 4)
-                lines[i] = 0
-                for t in stride(from: -12 as CGFloat, through: 12, by: 3) { lines[i] += color(c.x + d.x * t + n.x * o, c.y + d.y * t + n.y * o).sum() }
+                lines[i] = brightness(from: CGPoint(x: c.x - 12 * d.x + n.x * o, y: c.y - 12 * d.y + n.y * o), step: CGPoint(x: 3 * d.x, y: 3 * d.y), count: 9)
             }
             var best: Float = 0
             for i in 4..<lines.count - 4 { best = max(best, (lines[i - 4] + lines[i - 3] + lines[i - 2] - lines[i + 2] - lines[i + 3] - lines[i + 4]) / 81) }
@@ -142,11 +154,13 @@ extension EdgeBitmap {
         let projection = Projection(quad.corners), w = CGFloat(width), h = CGFloat(height), stations = 30
         func steady(_ c: CGPoint, _ d: CGPoint) -> Float {
             var best: Float = 0
-            for o in -3...3 {
-                let steps = stride(from: -12 as CGFloat, through: 12, by: 3).map { t -> Float in
-                    func at(_ e: Int) -> Float { color(c.x + d.x * t + d.y * CGFloat(o + e), c.y + d.y * t - d.x * CGFloat(o + e)).sum() }
-                    return (at(-4) + at(-3) + at(-2) - at(2) - at(3) - at(4)) / 9
-                }.sorted()
+            // Je Stelle längs der Kante die Helligkeit quer dazu; alle Verschiebungen nutzen dieselben Werte.
+            let across = (-4...4).map { k -> [Float] in
+                let t = CGFloat(3 * k)
+                return (-7...7).map { brightness(from: CGPoint(x: c.x + d.x * t + d.y * CGFloat($0), y: c.y + d.y * t - d.x * CGFloat($0)), step: .zero, count: 1) }
+            }
+            for o in 4...10 {
+                let steps = across.map { v in (v[o - 4] + v[o - 3] + v[o - 2] - v[o + 2] - v[o + 3] - v[o + 4]) / 9 }.sorted()
                 best = max(best, min(steps[2] * 2, steps[4]))
             }
             return best < 2 ? 0 : min(best, 4) / 4
@@ -173,5 +187,19 @@ private extension PageMask {
             if inside[min(max(y + dy, 0), n - 1) * n + min(max(x + dx, 0), n - 1)] { best = dx * dx + dy * dy }
         } }
         return CGFloat(best).squareRoot() / CGFloat(n)
+    }
+}
+
+extension Array {
+    /// Verteilt unabhängige Rechnungen auf alle Prozessorkerne; die Reihenfolge bleibt.
+    func parallelMap<T>(_ transform: (Element) -> T) -> [T] {
+        withoutActuallyEscaping(transform) { transform in
+            nonisolated(unsafe) let transform = transform, items = self
+            return [T](unsafeUninitializedCapacity: count) { buffer, filled in
+                nonisolated(unsafe) let start = buffer.baseAddress
+                DispatchQueue.concurrentPerform(iterations: items.count) { i in (start! + i).initialize(to: transform(items[i])) }
+                filled = items.count
+            }
+        }
     }
 }

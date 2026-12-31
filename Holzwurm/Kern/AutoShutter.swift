@@ -31,6 +31,20 @@ struct AutoShutter {
         zip(new.aligned(to: old).corners, old.corners).map { hypot($0.x - $1.x, $0.y - $1.y) }.sorted()[1] > 0.06
     }
 
+    /// Weiter erst, wenn die Seite verschwindet oder deutlich woanders liegt; ein einzelner springender Fund reicht nicht.
+    private mutating func follow(_ finding: CornerDetector.Finding?) {
+        missing = finding == nil ? missing + 1 : 0
+        if let finding { elsewhere = captured.contains { !Self.moved(from: $0, to: finding.quad) } ? 0 : elsewhere + 1 }
+        if missing >= 3 || elsewhere >= 3 { captured = [] }
+    }
+
+    /// Solange der genaue Blick läuft, zählt nur, ob die aufgenommene Seite weggeht. Sonst bleibt eine Bewegung in dieser Zeit
+    /// unbemerkt, und die nächste Seite gilt als schon aufgenommen. Unsichere Funde springen auf Stapeln und zählen deshalb nicht.
+    mutating func wait(_ quick: CornerDetector.Finding?) {
+        guard !captured.isEmpty, let quick, quick.confidence > 0.95 else { return }
+        follow(quick)
+    }
+
     /// `isFocusing`: Während die Kamera scharfstellt, wird nicht weitergezählt.
     mutating func update(_ finding: CornerDetector.Finding?, isFocusing: Bool = false) {
         if awaitsCaptured {
@@ -38,11 +52,8 @@ struct AutoShutter {
             if let finding { captured = [finding.quad]; awaitsCaptured = false } else if missing >= 3 { awaitsCaptured = false }
         }
         if !captured.isEmpty {
-            // Weiter erst, wenn die Seite verschwindet oder deutlich woanders liegt; ein einzelner springender Fund reicht nicht.
-            missing = finding == nil ? missing + 1 : 0
-            if let finding { elsewhere = captured.contains { !Self.moved(from: $0, to: finding.quad) } ? 0 : elsewhere + 1 }
-            guard missing >= 3 || elsewhere >= 3 else { step = .alreadyCaptured; return }
-            captured = []
+            follow(finding)
+            guard captured.isEmpty else { step = .alreadyCaptured; return }
         }
         for i in sightings.indices { sightings[i].age += 1 }
         sightings.removeAll { $0.age > 4 }

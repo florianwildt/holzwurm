@@ -83,11 +83,8 @@ extension EdgeBitmap {
                     func strength(_ k: Int) -> Float {
                         let c = CGPoint(x: d.x * CGFloat(k) * step + out.x * o, y: d.y * CGFloat(k) * step + out.y * o)
                         guard c.x > 0, c.y > 0, c.x < w, c.y < h else { return 0 }
-                        var inner: Float = 0, outer: Float = 0
-                        for t in [-6, -2, 2, 6] as [CGFloat] { for e in [3, 5] as [CGFloat] {
-                            inner += color(c.x + d.x * t - out.x * e, c.y + d.y * t - out.y * e).sum()
-                            outer += color(c.x + d.x * t + out.x * e, c.y + d.y * t + out.y * e).sum()
-                        } }
+                        func line(_ e: CGFloat) -> Float { brightness(from: CGPoint(x: c.x - 6 * d.x + out.x * e, y: c.y - 6 * d.y + out.y * e), step: CGPoint(x: 4 * d.x, y: 4 * d.y), count: 4) }
+                        let inner = line(-3) + line(-5), outer = line(3) + line(5)
                         let difference = (inner - outer) / 24
                         return difference < 2 ? 0 : min(difference, 4) / 4
                     }

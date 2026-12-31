@@ -156,7 +156,7 @@ import UIKit
         onQuad?(tracker.update(finding.map { $0.fitted ?? $0.quad }))
         guard !isCapturing else { return }
         // Solange der genaue Blick läuft, wartet die Automatik, statt die Seite für verschwunden zu halten.
-        if case .found = result { shutter.update(finding, isFocusing: device?.isAdjustingFocus == true) }
+        if case .found = result { shutter.update(finding, isFocusing: device?.isAdjustingFocus == true) } else { shutter.wait(quick) }
         log.note(at: CACurrentMediaTime(), quick: quick, result: result, shutter: shutter)
         guard capturesAutomatically else { return }
         progress = shutter.progress

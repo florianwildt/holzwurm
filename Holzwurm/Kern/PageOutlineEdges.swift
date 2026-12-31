@@ -5,6 +5,8 @@ import Foundation
 struct EdgeBitmap: Sendable {
     let width: Int, height: Int
     private let pixels: [UInt8]
+    /// Summe der drei Farben je Bildpunkt; die Stapelsuche liest sie millionenfach.
+    private let sums: [UInt16]
 
     init?(_ image: CGImage) {
         let w = image.width, h = image.height
@@ -17,11 +19,25 @@ struct EdgeBitmap: Sendable {
         }
         guard drawn else { return nil }
         width = w; height = h; pixels = data
+        sums = data.withUnsafeBufferPointer { p in (0..<w * h).map { UInt16(p[4 * $0]) + UInt16(p[4 * $0 + 1]) + UInt16(p[4 * $0 + 2]) } }
     }
 
     func color(_ x: CGFloat, _ y: CGFloat) -> SIMD3<Float> {
         let i = (min(max(Int(y), 0), height - 1) * width + min(max(Int(x), 0), width - 1)) * 4
         return SIMD3(Float(pixels[i]), Float(pixels[i + 1]), Float(pixels[i + 2]))
+    }
+
+    /// Helligkeit entlang einer Strecke: Summe über `count` Punkte im Abstand `step`.
+    @inline(__always) func brightness(from p: CGPoint, step: CGPoint, count: Int) -> Float {
+        sums.withUnsafeBufferPointer { sums in
+            var total = 0, x = Float(p.x), y = Float(p.y)
+            let dx = Float(step.x), dy = Float(step.y)
+            for _ in 0..<count {
+                total += Int(sums[min(max(Int(y), 0), height - 1) * width + min(max(Int(x), 0), width - 1)])
+                x += dx; y += dy
+            }
+            return Float(total)
+        }
     }
 
     struct Fit { var quad: Quad; var support: CGFloat }

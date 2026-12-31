@@ -27,7 +27,7 @@ struct G: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 
    let light = c.transformed(by: t).applyingFilter("CIExposureAdjust", parameters: ["inputEV": Double.random(in: -0.08...0.08, using: &g)])
    let frame = ImageTools.context.createCGImage(light, from: CGRect(x: 0, y: 0, width: W, height: H))!
    let f = await CornerDetector.quick(frame); if f != nil { found += 1 }
-   if case .found(let sure) = await live.update(f, in: CIImage(cgImage: frame)) { new.update(sure) }
+   if case .found(let sure) = await live.update(f, in: CIImage(cgImage: frame)) { new.update(sure) } else { new.wait(f) }
    if new.progress >= 1 { if first < 0 { first = k }; shots += 1; new.didCapture() }
    // In Echtzeit, zehn Bilder je Sekunde: Der genaue Blick läuft nebenher.
    let rest = 0.1 - Date().timeIntervalSince(begin); if rest > 0 { try? await Task.sleep(for: .seconds(rest)) }

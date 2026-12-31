@@ -316,3 +316,21 @@ Nachteil: Auf den 180 erzeugten Stapeln schneidet der Umriss öfter etwas zu wei
 Automatik in derselben Nachstellung, dritte Reihe: ruhig gehalten löst sie wie zuvor bei 54 von 54 aus, in Bewegung nie, ohne Blatt bei 3 statt 2. Nach einem Blattwechsel nimmt sie die nächste Seite bei 49 statt 46 auf. Beim echten Scannen löste sie trotzdem manchmal nicht aus; das bildet die Nachstellung nicht ab. Deshalb hält die App jetzt zu jeder Aufnahme fest, was die Automatik davor gesehen hat und woran sie hing. Das Protokoll liegt in `Scan.json` neben den Originalfotos, enthält nur Zeiten, Ecken und Sicherheiten und wird nur gespeichert, wenn „Originale speichern“ eingeschaltet ist.
 
 Grenzen: nur auf dem Mac geprüft. Auf dem iPhone kann der genaue Blick länger dauern. Entwickelt wurde an den echten Fotos selbst; vorher ungesehen war nur die Reihe 600–659.
+
+## Vierte Reihe mit Auslöse-Protokoll (31. Dezember 2026)
+
+49 echte Aufnahmen auf dem iPhone, erstmals mit Protokoll zu jeder Aufnahme.
+
+- **Automatik:** 47 von 49 Seiten wurden automatisch aufgenommen, zwei von Hand. Bei beiden galt die Seite durchgehend als „schon aufgenommen“: Blatt oder Kamera hatten sich bewegt, während der genaue Blick lief, und das zählte nicht mit. Jetzt zählt es mit, wenn der schnelle Fund sicher ist. Ob das die beiden Fälle behebt, zeigt erst der nächste Durchgang; die Nachstellung bildet sie nicht ab.
+- **Wartezeit:** Auf den sechs Stapelfotos stand der genaue Blick 3 bis gut 5 Sekunden auf „prüft“, teils mit Neustart nach einer Bewegung.
+- **Zuschnitt, nach Augenschein:** 47 von 49 richtig. Falsch waren Foto 13, ein einzelnes schräg herabhängendes Blatt, und Foto 19, ein Stapel. Foto 13 ist behoben: Ein Fund, der deutlich über den Umriss des Stapels hinausragt, gilt nicht mehr. Foto 19 bleibt falsch, dort ist die linke Blattkante Weiß auf Weiß kaum zu sehen.
+
+Die Suche nach dem obersten Blatt rechnet jetzt auf allen Kernen und ohne doppelte Arbeit:
+
+| Genauer Blick auf Stapelfotos, Mac | Zeit |
+|---|---|
+| vorher, 19 Fotos im Mittel | 2,2 s |
+| nachher, 19 Fotos im Mittel | 0,6 s |
+| nachher mit nur vier Rechensträngen, 3 Fotos | 0,7 bis 1,0 s |
+
+Auf dem iPhone ist die neue Fassung noch nicht gemessen. Die Ecken blieben auf 158 von 159 echten Fotos gleich, geändert hat sich nur Foto 13. Erzeugte Stapel: 56, 52 und 56 von 60 wie zuvor.
