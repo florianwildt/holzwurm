@@ -18,6 +18,8 @@ struct DocumentEntry: Codable, Identifiable, Equatable, Sendable {
     var favoriteName: String?
     var needsCloudCopy = false
     var needsFavoriteCopy = false
+    /// Die Texterkennung ist an mindestens einer Seite gescheitert und wird nachgeholt; nil, wenn alles gelesen ist.
+    var needsText: Bool?
     /// Nil, wenn zu diesem Dokument keine Originalfotos abgelegt sind.
     var originals: OriginalsPlace?
 
@@ -47,6 +49,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     @ObservationIgnored private var indexing: Task<Void, Never>?
     @ObservationIgnored private var isReconciling = false
     @ObservationIgnored private var isExporting = false
+    @ObservationIgnored private var isReadingMissingText = false
     @ObservationIgnored private var originalsExport: Task<Void, Never>?
     /// Laufende eigene Änderungen im Ordner; solange ruht der Abgleich, sonst entstünden doppelte Einträge.
     @ObservationIgnored private var writes = 0
@@ -91,7 +94,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     // MARK: Sichern
 
     /// Legt ein PDF lokal ab und gibt es an iCloud Drive und den Favoriten weiter. Fehlschläge dort werden später nachgeholt.
-    @discardableResult func store(_ pdf: Data, name: String, details: DocumentDetails, pages: [String], favoriteID: UUID?, replacing old: DocumentEntry? = nil) async throws -> DocumentEntry {
+    @discardableResult func store(_ pdf: Data, name: String, details: DocumentDetails, pages: [String], favoriteID: UUID?, replacing old: DocumentEntry? = nil, needsText: Bool) async throws -> DocumentEntry {
         writes += 1
         defer { writes -= 1 }
         let clean = FileNaming.sanitized(name)
@@ -108,6 +111,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         entry.textRevision = (entry.textRevision ?? 0) + 1; entry.byteCount = pdf.count; entry.favoriteID = favoriteID
         entry.needsCloudCopy = settings.copiesToCloud || entry.cloudName != nil
         entry.needsFavoriteCopy = favoriteID != nil
+        entry.needsText = needsText ? true : nil
         // Misslingt es, liest die Suche den Text aus dem PDF.
         try? PageTexts.save(pages, for: entry)
         put(entry)
@@ -165,6 +169,65 @@ struct SearchResult: Identifiable, Equatable, Sendable {
             if !unchanged { tried.remove(entry.id) }
             put(current)
         }
+    }
+
+    // MARK: Fehlender Text
+
+    /// Liest Dokumente nach, deren Texterkennung beim Sichern gescheitert ist. Läuft bei jedem Öffnen der App; Fehlschläge bleiben vorgemerkt.
+    func readMissingText() async {
+        guard !isReadingMissingText else { return }
+        isReadingMissingText = true
+        defer { isReadingMissingText = false }
+        for entry in entries where entry.needsText == true {
+            guard let found = await Task.detached(priority: .utility, operation: { await Self.readAgain(entry) }).value else { continue }
+            saveInBackground(entry.id) { [self] in
+                // Inzwischen bearbeitete oder gelöschte Dokumente bleiben, wie sie sind.
+                guard let current = entries.first(where: { $0.id == entry.id }), current.needsText == true, current.textRevision == entry.textRevision else { return }
+                await add(found, to: current)
+            }
+            await backgroundSaves[entry.id]?.value
+        }
+    }
+
+    /// `pdf` ist nil bei fremden Dokumenten: Sie bleiben unverändert, nur die Suche bekommt den Text.
+    private typealias FoundText = (pdf: Data?, pages: [String], first: [TextLine])
+
+    nonisolated private static func readAgain(_ entry: DocumentEntry) async -> FoundText? {
+        guard let document = PDFDocument(url: entry.url), document.pageCount > 0 else { return nil }
+        let images = (0..<document.pageCount).compactMap { document.page(at: $0).flatMap(PDFImages.storedJPEG) }
+        guard images.count == document.pageCount else {
+            let found = await texts(of: document)
+            return found.isComplete ? (nil, found.pages, found.first) : nil
+        }
+        var pages: [FinishedPage] = []
+        for jpeg in images {
+            guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+            let reading = await TextReader.read(image)
+            guard reading.isComplete else { return nil }
+            pages.append(FinishedPage(jpeg: jpeg, pixelWidth: image.width, pixelHeight: image.height, lines: reading.lines))
+        }
+        guard let pdf = PDFWriter.pdf(pages, title: entry.name) else { return nil }
+        return (pdf, pages.map { $0.lines.map(\.text).joined(separator: "\n") }, pages[0].lines)
+    }
+
+    /// Ergänzt Text und fehlende Angaben. Was schon eingetragen ist, bleibt; ein selbst gewählter Name auch.
+    private func add(_ found: FoundText, to entry: DocumentEntry) async {
+        let details = DocumentReader.rules(found.first, known: knownIssuers)
+        // Ohne jeden Text war das Datum nur der Tag des Sicherns.
+        let hadText = await Task.detached { PageTexts.load(entry).contains { !$0.isEmpty } }.value
+        let type = entry.type ?? details.type, issuer = entry.issuer ?? (details.issuerIsSure ? details.issuer : nil), date = hadText ? entry.date : details.date ?? entry.date
+        guard let pdf = found.pdf else {
+            var entry = entry
+            (entry.type, entry.issuer, entry.date, entry.needsText) = (type, issuer, date, nil)
+            entry.textRevision = (entry.textRevision ?? 0) + 1
+            try? PageTexts.save(found.pages, for: entry)
+            put(entry)
+            return
+        }
+        let name = entry.name == FileNaming.name(date: entry.date, type: entry.type, issuer: entry.issuer) ? FileNaming.name(date: date, type: type, issuer: issuer) : entry.name
+        // Misslingt das Schreiben, bleibt das Dokument vorgemerkt.
+        guard let saved = try? await store(pdf, name: name, details: DocumentDetails(type: type, issuer: issuer, date: date), pages: found.pages, favoriteID: entry.favoriteID, replacing: entry, needsText: false) else { return }
+        await updateOriginals(of: saved, scan: pdf, pages: found.pages.indices.map { ($0, PageRecipe(isFinished: true)) })
     }
 
     // MARK: Originale
@@ -234,7 +297,7 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         let entry = entries.first { $0.id == entry.id } ?? entry, url = entry.url
         do {
             let (pdf, pages) = try await Task.detached { (try Data(contentsOf: url), PageTexts.load(entry)) }.value
-            try await store(pdf, name: name, details: details, pages: pages, favoriteID: favoriteID, replacing: entry)
+            try await store(pdf, name: name, details: details, pages: pages, favoriteID: favoriteID, replacing: entry, needsText: entry.needsText == true)
             await renameOriginals(of: entry.id)
             // Auch eine spätere Berichtigung gilt für die nächsten Belege.
             if let issuer = details.issuer?.nonEmpty, issuer != entry.issuer {
@@ -380,22 +443,29 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     nonisolated private static func examine(_ fileName: String, known: DocumentReader.KnownIssuers) async -> DocumentEntry? {
         let url = FolderAccess.localFolder.appendingPathComponent(fileName)
         guard let document = PDFDocument(url: url), document.pageCount > 0 else { return nil }
-        var pages: [String] = [], first: [TextLine] = []
+        let (pages, first, isComplete) = await texts(of: document)
+        let details = DocumentReader.rules(first, known: known), values = try? url.resourceValues(forKeys: [.creationDateKey, .fileSizeKey])
+        let entry = DocumentEntry(fileName: fileName, type: details.type, issuer: details.issuerIsSure ? details.issuer : nil, date: details.date ?? values?.creationDate ?? .now,
+                                  byteCount: values?.fileSize ?? 0, needsText: isComplete ? nil : true)
+        try? PageTexts.save(pages, for: entry)
+        return entry
+    }
+
+    /// Text je Seite aus dem PDF, für Seiten ohne Text aus der Texterkennung; dazu die Zeilen der ersten Seite mit ihrer Lage.
+    nonisolated private static func texts(of document: PDFDocument) async -> (pages: [String], first: [TextLine], isComplete: Bool) {
+        var pages: [String] = [], first: [TextLine] = [], isComplete = true
         for number in 0..<document.pageCount {
             guard let page = document.page(at: number) else { continue }
             var text = page.string ?? ""
             if number == 0 || text.count < 10, let image = PDFImages.image(of: page, maxDimension: 2000) {
-                let lines = await TextReader.read(image).lines
+                let reading = await TextReader.read(image), lines = reading.lines
+                if !reading.isComplete { isComplete = false }
                 if number == 0 { first = lines }
                 if text.count < 10 { text = lines.map(\.text).joined(separator: "\n") }
             }
             pages.append(text)
         }
-        let details = DocumentReader.rules(first, known: known), values = try? url.resourceValues(forKeys: [.creationDateKey, .fileSizeKey])
-        let entry = DocumentEntry(fileName: fileName, type: details.type, issuer: details.issuerIsSure ? details.issuer : nil, date: details.date ?? values?.creationDate ?? .now,
-                                  byteCount: values?.fileSize ?? 0)
-        try? PageTexts.save(pages, for: entry)
-        return entry
+        return (pages, first, isComplete)
     }
 }
 

@@ -85,17 +85,49 @@ enum DocumentReader {
     }
 
     /// Das Modell nennt gern den Empfänger oder einen anderen Namen aus dem Text. Seine Antwort zählt deshalb nur, wenn sie zum Beleg passt.
-    private static func checked(_ answer: String, against details: DocumentDetails, _ lines: [TextLine]) -> (String?, Bool) {
+    static func checked(_ answer: String, against details: DocumentDetails, _ lines: [TextLine]) -> (String?, Bool) {
         let key = simplified(answer), current = simplified(details.issuer ?? "")
         guard key != current else { return (details.issuer, true) }
         if isAccountBank(answer, in: lines) { return (details.issuer, false) }
+        let isInDomain = key.count > 3 && fingerprints(lines).contains { $0.contains(".") && simplified(String($0.split(separator: ".").first ?? "")).contains(key) }
+        if !isInDomain, isTillText(answer) { return (details.issuer, false) }
         // „Ignitisi“ statt „ignitis“: derselbe Name, nur anders gelesen.
         if current.count >= 3, abs(key.count - current.count) <= 2, key.contains(current) || current.contains(key) { return (details.issuer, false) }
         if let company = details.companies.first(where: { simplified($0) == key }) { return (company, false) }
         guard details.companies.isEmpty, current.count < 3 || !key.contains(current) && !current.contains(key) else { return (details.issuer, false) }
         let isForeign = ForeignWords.language(of: lines) != nil
         let places = lines.indices.filter { lines[$0].text.range(of: answer, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-        return places.isEmpty || places.contains { isAddressee($0, in: lines, isForeign: isForeign) } ? (details.issuer, false) : (answer, false)
+        if places.isEmpty || places.contains(where: { isAddressee($0, in: lines, isForeign: isForeign) }) { return (details.issuer, false) }
+        if !isInDomain {
+            if places.allSatisfy({ isTillText(lines[$0].text) || isPriced($0, in: lines) }) { return (details.issuer, false) }
+            // Absender stehen im Kopf oder Fuß. Eine einzelne Stelle dazwischen verdrängt keinen Namen aus dem Kopf.
+            let isInHead = current.count >= 3 && lines.contains { $0.box.midY < 0.25 && simplified($0.text).contains(current) }
+            if isInHead, places.count == 1, (0.25...0.85).contains(lines[places[0]].box.midY) { return (details.issuer, false) }
+        }
+        return (answer, false)
+    }
+
+    /// Wörter von Kassenzeilen: Zahlungsarten, Bon- und Kassennummern, Summen. Ohne Akzente, siehe `ForeignWords.folded`.
+    private static let tillWords = Set("""
+        visa mastercard maestro girocard girokarte amex vpay electron paypal bancontact bancomat dankort multibanco ec karte kartenzahlung kreditkarte debitkarte debit credit card kontaktlos contactless chip pin \
+        bar barzahlung bargeld cash change carte bancaire cb especes tarjeta efectivo carta credito debito contanti cartao dinheiro contant kort kontant karta gotowka hotovost bankkartya keszpenz kartica gotovina numerar kart nakit kredi \
+        bon beleg bonnr belegnr kasse kassennr kassenbon kassenbeleg quittung nr no nummer number terminal tse trace bediener kassierer filiale till register cashier receipt ticket transaction \
+        scontrino cassa caisse caja kassa kassabon paragon kasa fis recibo recu documento commerciale fiscale fiscal \
+        summe gesamt gesamtbetrag betrag zwischensumme rueckgeld ruckgeld gegeben total totale totaal subtotal suma razem toplam eur euro mwst ust vat tva iva datum date uhr
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    /// Besteht der Text nur aus Kassenwörtern und Nummern, etwa „VISA **** 1234“ oder „Bon 0815 K2“?
+    private static func isTillText(_ text: String) -> Bool {
+        let joined = ForeignWords.folded(text).replacing("american express", with: "amex").replacing(#/\b(?:apple|google|samsung) pay\b/#, with: "paypal").replacing(#/\bv[\s-]?pay\b/#, with: "vpay")
+        let words = joined.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        return words.contains(where: tillWords.contains) && words.allSatisfy { tillWords.contains($0) || $0.contains(where: \.isNumber) }
+    }
+
+    /// Steht am Ende der Zeile oder rechts daneben ein Betrag? Dann nennt sie eine Ware oder Summe.
+    private static func isPriced(_ index: Int, in lines: [TextLine]) -> Bool {
+        let box = lines[index].box, amount = #"(?<![\d.,])\d[\d.\s]*[.,]\d{2}\s*(?:[€$£]|\p{L}{1,3})?\s*$"#
+        if lines[index].text.range(of: amount, options: .regularExpression) != nil { return true }
+        return lines.contains { $0.box.minX >= box.maxX - 0.01 && abs($0.box.midY - box.midY) < box.height * 0.6 && $0.text.range(of: "^\\s*[€$£]?\\s*" + amount, options: .regularExpression) != nil }
     }
 
     static func rules(_ lines: [TextLine], known: KnownIssuers = [:], region: Locale.Region? = Locale.current.region) -> DocumentDetails {
@@ -199,7 +231,8 @@ enum DocumentReader {
 
     // MARK: Aussteller
 
-    private static let legalForm = try! NSRegularExpression(pattern: #"^(.{2,60}?)[,]?\s+(gGmbH|GmbH|GMBH|mbH|AG|KGaA|KG|OHG|oHG|UG|GbR|eG|SE|e\.\s?K\.|e\.\s?V\.|(?:(?:Pvt|PVT|Pty|PTY)\.?|Private|PRIVATE|Proprietary)\s+(?:Ltd|LTD|Limited|LIMITED)\.?|Ltd\.?|LTD\.?|Limited(?!\s+(?:Warranty|Liability|Edition|Partnership))|LIMITED|Inc\.?(?!\s+(?:VAT|GST|[Tt]ax))|INC\.?|Incorporated|Corp\.?|CORP\.?|Corporation|LLC|L\.L\.C\.|LLP|PLLC|PLC|p[li]c|B\.V\.|S\.A\.|S\.r\.l\.)(?=$|[\s,.;:·•|&(\-])"#)
+    /// Die Texterkennung verwechselt l, I und 1: „lnc.“ statt „Inc.“.
+    private static let legalForm = try! NSRegularExpression(pattern: #"^(.{2,60}?)[,]?\s+(gGmbH|GmbH|GMBH|mbH|AG|KGaA|KG|OHG|oHG|UG|GbR|eG|SE|e\.\s?K\.|e\.\s?V\.|(?:(?:Pvt|PVT|Pty|PTY)\.?|Private|PRIVATE|Proprietary)\s+(?:Ltd|LTD|L[ilI1]m[ilI1]ted|L[Il1]M[Il1]TED)\.?|Ltd\.?|LTD\.?|L[ilI1]m[ilI1]ted(?!\s+(?:Warranty|Liability|Edition|Partnership))|L[Il1]M[Il1]TED|[Il1]nc\.?(?!\s+(?:VAT|GST|[Tt]ax))|[Il1]NC\.?|[Il1]ncorporated|Corp\.?|CORP\.?|Corporation|LLC|L\.L\.C\.|LLP|PLLC|PLC|p[liI1]c|B\.V\.|S\.A\.|S\.r\.[lI1]\.)(?=$|[\s,.;:·•|&(\-])"#)
 
     /// Vorspann, hinter dem der Name des Ausstellers oder einer Vertragspartei steht.
     private static let lead = #"^(?:.*\b(?:is|are) (?:sold|issued|provided) by|(?:by and )?between|zwischen|from:|sold by:?|remit(?: payment)? to:?|(?:please )?make (?:all )?(?:checks|cheques) payable to:?|payable to:?)\s+"#

@@ -22,6 +22,9 @@ import UIKit
     var isUnreadable = false
     @ObservationIgnored var finished: FinishedPage?
     var finishedKey: Key?
+    /// Fehlgeschlagene Texterkennungen in Folge; 0, sobald die Seite vollständig gelesen ist, auch wenn sie leer ist.
+    var failedReads = 0
+    @ObservationIgnored fileprivate var nextRead = Date.distantPast
     /// Fundstellen der Suche und die Fassung der Seite, zu der sie gehören.
     fileprivate var found: (recipe: PageRecipe, matches: [TextMatches.Match])?
     /// Nach einer Änderung gelten die Fundstellen erst wieder, wenn die Seite neu gelesen ist.
@@ -34,8 +37,14 @@ import UIKit
         cornersAreManual = isManual; turnsAreManual = isManual
     }
 
+    /// Nach drei Wiederholungen gilt die Seite auch ohne Text als fertig, damit das Sichern nicht hängt. `Library` liest sie später nach.
     func needsWork(_ compression: Compression) -> Bool {
-        !isUnreadable && (preview == nil || !(cornersAreChecked || cornersAreManual) || finishedKey != Key(recipe: recipe, compression: compression))
+        !isUnreadable && (preview == nil || !(cornersAreChecked || cornersAreManual) || finishedKey != Key(recipe: recipe, compression: compression) || (1...3).contains(failedReads))
+    }
+
+    /// Eine Seite, der nur noch der Text fehlt, wartet vor dem nächsten Versuch kurz.
+    fileprivate func isDue(_ compression: Compression) -> Bool {
+        needsWork(compression) && (finishedKey != Key(recipe: recipe, compression: compression) || nextRead <= .now)
     }
 }
 
@@ -254,8 +263,12 @@ import UIKit
                 let compression = settings.compression
                 // Zuerst bekommt jede Seite schnell ein Bild, danach folgt die gründliche Fassung.
                 // Nach einer Suche geht die gezeigte Seite vor, damit ihre Treffer gleich markiert sind.
-                let shown = searchWords.isEmpty ? nil : pages.first { $0.id == currentID && $0.needsWork(compression) }
-                guard let page = shown ?? pages.first(where: { $0.preview == nil && !$0.isUnreadable }) ?? pages.first(where: { $0.needsWork(compression) }) else { break }
+                let shown = searchWords.isEmpty ? nil : pages.first { $0.id == currentID && $0.isDue(compression) }
+                guard let page = shown ?? pages.first(where: { $0.preview == nil && !$0.isUnreadable }) ?? pages.first(where: { $0.isDue(compression) }) else {
+                    guard pages.contains(where: { $0.needsWork(compression) }) else { break }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
                 if page.preview == nil { await prepare(page) } else { await optimize(page, compression) }
             }
             guard !Task.isCancelled else { return }
@@ -286,6 +299,9 @@ import UIKit
         page.preview = result.preview
         page.finished = result.finished
         page.finishedKey = ScanPage.Key(recipe: result.recipe, compression: compression)
+        page.failedReads = result.isRead ? 0 : page.failedReads + 1
+        // Nach 1, 2 und 4 Sekunden.
+        page.nextRead = .now.addingTimeInterval(pow(2, Double(page.failedReads - 1)))
         if !searchWords.isEmpty { findMatches(on: page) }
         persist()
     }
@@ -298,7 +314,7 @@ import UIKit
         return (recipe, UIImage(cgImage: PageProcessor.render(image, recipe)))
     }
 
-    nonisolated private static func fullPass(_ url: URL, _ recipe: PageRecipe, _ compression: Compression, detects: Bool, turns: Bool, isStored: Bool) async -> (recipe: PageRecipe, preview: UIImage, finished: FinishedPage)? {
+    nonisolated private static func fullPass(_ url: URL, _ recipe: PageRecipe, _ compression: Compression, detects: Bool, turns: Bool, isStored: Bool) async -> (recipe: PageRecipe, preview: UIImage, finished: FinishedPage, isRead: Bool)? {
         guard let image = ImageTools.load(url) else { return nil }
         var recipe = recipe
         if detects, let quad = await CornerDetector.thorough(image) { recipe.quad = quad }
@@ -312,7 +328,7 @@ import UIKit
         let stored = isStored && recipe.leavesPageUnchanged ? try? Data(contentsOf: url) : nil
         guard let finished = stored.map({ FinishedPage(jpeg: $0, pixelWidth: image.width, pixelHeight: image.height, lines: reading.lines) })
                 ?? PageProcessor.finish(page, color: recipe.color, compression: compression, lines: reading.lines) else { return nil }
-        return (recipe, UIImage(cgImage: ImageTools.scaled(page, maxDimension: 1600)), finished)
+        return (recipe, UIImage(cgImage: ImageTools.scaled(page, maxDimension: 1600)), finished, reading.isComplete)
     }
 
     // MARK: Name und Ziel
@@ -371,7 +387,8 @@ import UIKit
         do {
             // Beim Bearbeiten zählt nur, was der Nutzer selbst eingetragen hat, sonst würde ein falsch erkannter Name gelernt.
             library.learn(issuer: details.issuerIsSure && (entry == nil || customIssuer) ? details.issuer : nil, from: finished[0].lines, favoriteID: favoriteID, favoriteWasChosen: customFavorite && entry == nil)
-            let saved = try await library.store(pdf, name: name, details: details, pages: finished.map { $0.lines.map(\.text).joined(separator: "\n") }, favoriteID: favoriteID, replacing: entry)
+            let saved = try await library.store(pdf, name: name, details: details, pages: finished.map { $0.lines.map(\.text).joined(separator: "\n") }, favoriteID: favoriteID, replacing: entry,
+                                                needsText: done.contains { $0.failedReads > 0 })
             if entry != nil {
                 await library.updateOriginals(of: saved, scan: pdf, pages: done.map { ($0.storedNumber, $0.recipe) })
             } else if settings.keepsOriginals {

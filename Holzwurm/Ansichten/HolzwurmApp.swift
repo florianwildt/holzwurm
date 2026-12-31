@@ -63,6 +63,7 @@ struct RootView: View {
                 await receive()
                 await library.reconcile()
                 await library.export()
+                await library.readMissingText()
                 await library.exportOriginals()
             }
             .task(id: scenePhase) { if scenePhase == .active { await AgeSignal.requestIfRequired() } }

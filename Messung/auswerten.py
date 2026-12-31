@@ -23,6 +23,7 @@ def block(title, rs):
     print('Ecken und Angaben   ', rate([all(r['full']) and r['err'] <= LIMIT for r in rs]))
 print('Bilder:', len(rows), '| Kern-Commit:', sys.argv[3] if len(sys.argv) > 3 else '-')
 block('Alle', rows)
+print('Ohne erkannten Text:', sum(not r['lines'] for r in rows))
 print('Nur Regeln, alle drei', rate([all(r['rules']) for r in rows]))
 print('Eckabstand Median: Holzwurm %.2f %%, Apple %.2f %%' % (100*median([r['err'] for r in rows]), 100*median([r['apple'] for r in rows])))
 print('Holzwurm näher an den wahren Ecken:', rate([r['err'] < r['apple'] for r in rows]))

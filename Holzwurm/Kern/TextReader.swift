@@ -17,6 +17,8 @@ enum TextReader {
         var lines: [TextLine]
         /// Vierteldrehungen im Uhrzeigersinn, mit denen die Schrift aufrecht steht; nil ohne genügend Text für ein sicheres Urteil.
         var uprightTurns: Int?
+        /// Falsch, wenn Vision mindestens einen Abschnitt nicht lesen konnte. Eine Seite ohne Schrift ist dagegen vollständig gelesen.
+        var isComplete = true
     }
 
     static func read(_ image: CGImage) async -> Reading {
@@ -24,10 +26,10 @@ enum TextReader {
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.recognitionLanguages = [Locale.Language(identifier: "de-DE"), Locale.Language(identifier: "en-US")]
-        var lines: [TextLine] = [], votes = [0, 0, 0, 0]
+        var lines: [TextLine] = [], votes = [0, 0, 0, 0], isComplete = true
         for part in parts(of: image) {
             guard let piece = part == .full ? image : image.cropping(to: CGRect(x: part.minX * CGFloat(image.width), y: part.minY * CGFloat(image.height), width: part.width * CGFloat(image.width), height: part.height * CGFloat(image.height)).integral) else { continue }
-            let found = (try? await ImageRequestHandler(piece).perform(request)) ?? []
+            guard let found = try? await ImageRequestHandler(piece).perform(request) else { isComplete = false; continue }
             for observation in found {
                 guard let candidate = observation.topCandidates(1).first else { continue }
                 let local = observation.boundingBox.cgRect
@@ -45,7 +47,7 @@ enum TextReader {
             }
         }
         let best = votes.indices.max { votes[$0] < votes[$1] } ?? 0, total = votes.reduce(0, +)
-        return Reading(lines: lines, uprightTurns: votes[best] >= 12 && votes[best] * 10 >= total * 7 ? best : nil)
+        return Reading(lines: lines, uprightTurns: votes[best] >= 12 && votes[best] * 10 >= total * 7 ? best : nil, isComplete: isComplete)
     }
 
     /// Vision ersetzt oder ergänzt am Ende von Zahlen manchmal Zeichen: „28/07/202ął“, „16.11.2015îŘŚ“.

@@ -5,14 +5,20 @@ import NaturalLanguage
 enum ForeignWords {
     /// Sprache des Belegs; nil, solange er deutsch oder englisch sein kann. Dann gelten allein die Regeln für diese beiden Sprachen.
     static func language(of lines: [TextLine]) -> String? {
-        let text = lines.map(\.text).joined(separator: "\n")
-        guard text.filter(\.isLetter).count >= 24 else { return nil }
+        // Am Stück entscheidet fast allein der Anfang, bei Belegen also Name und Straße. Deshalb zählt jede Zeile nach ihrer Länge.
         let recognizer = NLLanguageRecognizer()
-        recognizer.processString(text)
-        let guesses = recognizer.languageHypotheses(withMaximum: 8)
-        guard let best = guesses.max(by: { $0.value < $1.value })?.key, best != .german, best != .english,
-              guesses[.german, default: 0] + guesses[.english, default: 0] < 0.4 else { return nil }
-        return best.rawValue
+        var shares: [NLLanguage: Double] = [:], letters = 0
+        for line in lines {
+            let count = line.text.filter(\.isLetter).count
+            letters += count
+            guard count >= 4 else { continue }
+            recognizer.reset()
+            recognizer.processString(line.text)
+            for (language, share) in recognizer.languageHypotheses(withMaximum: 8) { shares[language, default: 0] += share * Double(count) }
+        }
+        let own = (shares.removeValue(forKey: .german) ?? 0) + (shares.removeValue(forKey: .english) ?? 0)
+        guard letters >= 24, let best = shares.max(by: { $0.value < $1.value }), best.value > own * 1.4 else { return nil }
+        return best.key.rawValue
     }
 
     static func folded(_ text: String) -> String {
@@ -54,9 +60,9 @@ enum ForeignWords {
 
     // MARK: Aussteller
 
-    /// Rechtsformen hinter dem Namen, im Baltikum auch davor.
-    static let legalForm = try! NSRegularExpression(pattern: #"^(?:(?:UAB|SIA|AS|MB)\s+["„”“«]?)?(.{2,60}?)["“”»]?[,]?\s+(SARL|S\.A\.R\.L\.|SASU?|S\.A\.S\.?|EURL|S\.?A\.?U?|S\.?L\.?U?|S\.\s?p\.\s?A\.|S[Pp]A|S\.?r\.?l\.?s?|SRL|S\.R\.L\.|L\.?da\.?|BV|B\.V\.|NV|N\.V\.|VOF|A/S|ApS|AB|Oyj?|OY|[Ss]p\.\s?z\s?o\.\s?o\.|s\.\s?r\.\s?o\.|a\.\s?s\.|Kft\.?|KFT\.?|Zrt\.?|Nyrt\.?|Bt\.?|d\.\s?o\.\s?o\.|d\.\s?d\.|O[ÜU]|AS|SIA|UAB|ЕООД|ООД|ЕАД|АД|A\.\s?[ŞS]\.?|(?:(?:San\.?|SAN\.?|Tic\.?|TİC\.?|ve|VE)\s+)*(?:Ltd|LTD)\.?\s*(?:[ŞS]ti|[ŞS]T[İI])\.?)(?=$|[\s,.;:·•|&(\-"“”»])"#)
-    static let leadingForm = try! NSRegularExpression(pattern: #"^(?:UAB|SIA|AS|MB)\s+["„”“«]?(.{2,60}?)["“”»]?$"#)
+    /// Rechtsformen hinter dem Namen, im Baltikum auch davor. Die Texterkennung verwechselt l, I und 1: „S.r.I.“ statt „S.r.l.“.
+    static let legalForm = try! NSRegularExpression(pattern: #"^(?:(?:UAB|S[Il1]A|AS|MB)\s+["„”“«]?)?(.{2,60}?)["“”»]?[,]?\s+(SARL|S\.A\.R\.L\.|SASU?|S\.A\.S\.?|EURL|S\.?A\.?U?|S\.?L\.?U?|S\.\s?p\.\s?A\.|S[Pp]A|S\.?r\.?[lI1]\.?s?|SRL|S\.R\.L\.|L\.?da\.?|BV|B\.V\.|NV|N\.V\.|VOF|A/S|ApS|AB|Oyj?|OY|[Ss]p\.\s?z\s?o\.\s?o\.|s\.\s?r\.\s?o\.|a\.\s?s\.|Kft\.?|KFT\.?|Zrt\.?|Nyrt\.?|Bt\.?|d\.\s?o\.\s?o\.|d\.\s?d\.|O[ÜU]|AS|S[Il1]A|UAB|ЕООД|ООД|ЕАД|АД|A\.\s?[ŞS]\.?|(?:(?:San\.?|SAN\.?|T[ilI1]c\.?|T[İIl1]C\.?|ve|VE)\s+)*(?:Ltd|LTD)\.?\s*(?:[ŞS]t[ilI1]|[ŞS]T[İIl1])\.?)(?=$|[\s,.;:·•|&(\-"“”»])"#)
+    static let leadingForm = try! NSRegularExpression(pattern: #"^(?:UAB|S[Il1]A|AS|MB)\s+["„”“«]?(.{2,60}?)["“”»]?$"#)
 
     static func companyName(in text: String) -> String? {
         for form in [legalForm, leadingForm] {
