@@ -6,6 +6,8 @@
 #   ./vergleich.sh druck                     Druckbogen Druckbogen.pdf neu erzeugen
 #   ./vergleich.sh papier <Ordner>           Scans des Druckbogens auswerten, die Blätter werden am Inhalt erkannt
 #   ./vergleich.sh papierprobe               Verfahren für Papier an bekannten Schnittfehlern prüfen
+#   ./vergleich.sh originale <Ordner> <Bilder>  Von Holzwurm gespeicherte Originalfotos mit Scan.json gegen den aktuellen Kern prüfen
+#   ./vergleich.sh lesbar <Ordner>           Anteil der gedruckten Zeilen, die im Scan lesbar blieben
 # Der App-Kern kommt immer aus dem letzten Commit, nicht aus dem Arbeitsstand.
 set -e
 cd "${0:A:h}"; work=$(mktemp -d); trap 'rm -rf $work' EXIT
@@ -18,4 +20,6 @@ case $1 in
   druck) $work/vergleich druck Druckbogen.pdf ;;
   papier) for s in 0 1 2 3; do $work/vergleich papier Druckbogen.pdf ${2:A} $s 4 > $work/$s & done; wait; cat $work/[0-3] ;;
   papierprobe) for s in 0 1 2 3; do $work/vergleich papierprobe Druckbogen.pdf $s 4 > $work/$s & done; wait; cat $work/[0-3] | sort -n ;;
+  originale) mkdir -p $3; for s in 0 1 2 3; do $work/vergleich originale Druckbogen.pdf ${2:A} $s 4 ${3:A} > $work/$s & done; wait; cat $work/[0-3] ;;
+  lesbar) $work/vergleich lesbar Druckbogen.pdf ${2:A} ;;
 esac

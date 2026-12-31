@@ -43,17 +43,60 @@ Messung und Auswertung hat Claude (Opus 5.6) durchgeführt, keine unabhängige S
 - [vergleich.sh](vergleich.sh): Testfotos erzeugen und Exporte auswerten
 - [Ergebnisse/vergleich-5000-24.jsonl](Ergebnisse/vergleich-5000-24.jsonl): Rohdaten, eine Zeile je Bild und App
 
-## Runde 2: echtes Papier, noch nicht gemessen
+## Runde 2: echtes Papier
 
 Zehn gedruckte Belege, mit der Kamera gescannt in Holzwurm, Scanner Pro, QuickScan, „Dateien“ und „Notizen“. Vorlage ist [Druckbogen.pdf](Druckbogen.pdf), Seite 1 ist der Laufzettel.
 
-Vor der Messung festgelegt:
+### Vor der Messung festgelegt
 
 - **Richtig** ist ein Blatt, wenn alle vier Ecken höchstens 1,5 % der Blattdiagonale neben der Papierecke liegen, auf A4 also 5,5 mm. Bezugsgröße ist hier das Blatt, in Runde 1 war es das Foto; die Prozentwerte beider Runden sind deshalb nicht direkt vergleichbar.
 - Gezählt wird der erste Scan jedes Blatts ohne Korrektur von Hand. Eine Seite, die sich nicht zuordnen lässt, wird angesehen und mit Grund aufgeführt, nicht stillschweigend weggelassen.
 - Blatt 7 (umgeknickte Ecke) steht getrennt, weil die Apps die Aufgabe dort verschieden verstehen können.
-- Drucker versetzen den Inhalt oft um 1 bis 2 mm, also bis etwa 0,5 %. Das trifft alle Apps gleich. Unterschiede im Median unter 0,5 % gelten deshalb nicht als Vorsprung.
+- Drucker versetzen den Inhalt oft um 1 bis 2 mm, also bis etwa 0,5 %. Unterschiede im Median unter 0,5 % gelten deshalb nicht als Vorsprung.
 - Zerknülltes und gefaltetes Papier ist nicht eben, dort ist die Messung ungenauer als auf glatten Blättern.
 - Zehn Blätter zeigen nur große Unterschiede sicher.
 
 An zehn Prüfscans mit bekanntem Schnittfehler wich die Auswertung höchstens 0,038 % ab, alle Blätter wurden richtig zugeordnet. Diese Prüfscans waren berechnet, nicht fotografiert. Programm: [Papier.swift](Papier.swift).
+
+### Ergebnis
+
+Gemessen am 31. Dezember 2026 auf einem iPhone, je App ein Durchgang mit der Kamera.
+
+**Auf glatten, frei liegenden Blättern schneiden alle fünf Apps ähnlich genau zu. Ein Vorsprung von Holzwurm ist nicht belegt. Auf einem Papierstapel scheitern alle, Holzwurm am deutlichsten.**
+
+| Blatt | Holzwurm | Scanner Pro | QuickScan | Dateien | Notizen |
+|---|---|---|---|---|---|
+| 1 Holztisch | 0,90 % | 0,76 % | 0,62 % | 1,39 % | 1,34 % |
+| 3 helle Fläche | 0,91 % | 1,46 % | 0,97 % | 1,82 % | 1,20 % |
+| 4 gemustert | 0,43 % | 0,82 % | 0,16 % | 1,01 % | 0,93 % |
+| 9 zwischen Gegenständen | 0,43 % | 0,79 % | 0,19 % | 0,96 % | 0,66 % |
+| 10 wenig Licht | 0,73 % | 0,87 % | 0,46 % | 1,26 % | 1,73 % |
+| **5 Papierstapel** | 19,8 % | 14,7 % | 19,0 % | 19,9 % | 20,1 % |
+
+Auf Blatt 5 enthalten vier Apps zusätzlich fremdes Papier, der Beleg selbst bleibt vollständig. Nur bei Holzwurm fehlen der Briefkopf und Teile am rechten Rand.
+
+**Nach dem vorab festgelegten Kriterium** (1,5 %, ohne Blatt 7) stünde es Holzwurm 7, Scanner Pro 6, QuickScan 5, Dateien 4, Notizen 4 von 9. Diese Rangfolge taugt nicht als Beleg, aus drei Gründen:
+
+- Das Verfahren nimmt ein ebenes Blatt an. Von Hand abgelesene Papierecken zeigten, dass der Maßstab auf den Blättern 2, 6 und 8 selbst um 2 bis 5 % danebenliegt. Auch auf Blatt 3 ist er für die 1,5-%-Grenze zu ungenau.
+- Holzwurm biegt gewölbte Seiten gerade und wird dafür auf den Blättern 2 und 8 belohnt. Das ist ein Vorteil für den Scan, aber kein Beleg für besser gefundene Ecken.
+- Die Unterschiede sind bei so wenigen Blättern statistisch nicht belastbar (Trefferzahl, gepaarter Test: p mindestens 0,25). Bei einer Grenze von 2 % lägen Holzwurm und Scanner Pro gleichauf.
+
+**Blinde Sichtprüfung.** Ein zweiter Durchgang mit Claude beurteilte alle 50 Scans, ohne die App-Namen zu kennen:
+
+| Zuschnitt | Holzwurm | Scanner Pro | QuickScan | Dateien | Notizen |
+|---|---|---|---|---|---|
+| gut / leichte Mängel / schlecht | 9 / 0 / 1 | 8 / 1 / 1 | 7 / 2 / 1 | 5 / 3 / 2 | 5 / 3 / 2 |
+
+Beim Zuschnitt setzte die Prüfung Scanner Pro knapp vor Holzwurm, weil Holzwurm auf Blatt 5 Inhalt verliert. Bei der Bildqualität stand Holzwurm knapp vorn: Schatten waren fast ganz entfernt, die Schrift überall lesbar. Scanner Pro löschte auf Blatt 9 einzelne Buchstaben aus. „Dateien“ und „Notizen“ schnitten auf Blatt 7 Text ab. Es ist ein Urteil nach Augenmaß, kein Messwert.
+
+**Lesbarkeit** (nachträglich dazugenommen): Ohne Blatt 5 fand die Texterkennung in allen Apps fast gleich viele der 285 gedruckten Zeilen wieder, zwischen 265 und 268.
+
+### Grenzen
+
+- Je App nur ein Durchgang mit freier Hand. Abstand und Winkel waren nicht gleich.
+- In „Dateien“ liegt Blatt 5 als letzte Seite. Ob es ein zweiter Versuch war, ist nicht festgehalten.
+- Der genaue Stand des installierten Holzwurm wurde nicht notiert.
+- Blätter, Lagen und Kriterien stammen vom Projekt selbst, Messung und Prüfungen von Claude (Opus 5.6). Eine unabhängige Stelle war nicht beteiligt.
+- Der Druck kann den Inhalt versetzen. Das benachteiligt Apps, die etwas außerhalb schneiden, und schont solche, die innerhalb schneiden.
+
+Die Scans werden nicht veröffentlicht, weil auf dem Stapel private Unterlagen lesbar sind. Rohdaten: [Ergebnisse/papier-10.jsonl](Ergebnisse/papier-10.jsonl).

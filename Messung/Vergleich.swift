@@ -154,5 +154,24 @@ func scanFiles(_ dir: URL) -> [URL] { try! FileManager.default.contentsOfDirecto
       let hit = await identify(scan, refs); guard hit == n, let f = await locate(scan, in: r, refs[n].words) else { print(n + 1, "nicht zugeordnet", hit.map { $0 + 1 } ?? 0); continue }
       let gap = paperGap(f.corners, q)
       print(n + 1, String(format: "Schnittfehler %.2f %%, gemessen %.2f %%, Abweichung %.3f %%", paperError(q) * 100, paperError(f.corners) * 100, gap * 100)) }
+  case "originale": // originale <Druckbogen> <Ordner mit 1.heic … und Scan.json> <Teil> <Teile> <Bildordner>: gespeicherte und neu erkannte Ecken gegen die wahre Lage im Foto
+    let refs = await references(URL(fileURLWithPath: a[2])), dir = URL(fileURLWithPath: a[3])
+    struct Saved: Decodable { struct Page: Decodable { var file: String; var recipe: PageRecipe }; var pages: [Page] }
+    let saved = try! JSONDecoder().decode(Saved.self, from: Data(contentsOf: dir.appending(path: "Scan.json"))).pages
+    for k in stride(from: Int(a[4])!, to: saved.count, by: Int(a[5])!) {
+      guard let photo = ImageTools.load(dir.appending(path: saved[k].file)), let n = await identify(photo, refs), let f = await locate(refs[n].image, in: photo) else { print(json(["seite": k + 1, "blatt": NSNull()])); continue }
+      let w = Double(photo.width), h = Double(photo.height), t = f.corners, d = (hypot((t[2].x - t[0].x) * w, (t[2].y - t[0].y) * h) + hypot((t[3].x - t[1].x) * w, (t[3].y - t[1].y) * h)) / 2
+      func off(_ c: [CGPoint]?) -> Any { guard let c else { return NSNull() }; func gap(_ s: Int, _ i: Int) -> Double { hypot((c[(i+s)%4].x - t[i].x) * w, (c[(i+s)%4].y - t[i].y) * h) / d }; return (0..<4).map { s in (0..<4).map { gap(s, $0) }.max()! }.min()! }
+      let start = Date(), now = await CornerDetector.thorough(photo), time = Date().timeIntervalSince(start), deep = await CornerDetector.thorough(photo, deep: true)
+      var apple: [CGPoint]?; if let o = try? await ImageRequestHandler(photo).perform(DetectDocumentSegmentationRequest()) { apple = [o.topLeft, o.topRight, o.bottomRight, o.bottomLeft].map { CGPoint(x: $0.x, y: 1 - $0.y) } }
+      print(json(["seite": k + 1, "blatt": n + 1, "gespeichert": off(saved[k].recipe.quad.corners), "jetzt": off(now?.corners), "gruendlich": off(deep?.corners), "apple": off(apple), "dauer": time, "wahr": flat(t), "rest": f.residual]))
+      let c = CGContext(data: nil, width: photo.width / 3, height: photo.height / 3, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      c.draw(photo, in: CGRect(x: 0, y: 0, width: c.width, height: c.height)); c.setLineWidth(5)
+      for (q, color) in [(t, CGColor(red: 0, green: 0.8, blue: 0.2, alpha: 1)), (saved[k].recipe.quad.corners, CGColor(red: 1, green: 0, blue: 0, alpha: 1)), (now?.corners ?? [], CGColor(red: 0, green: 0.4, blue: 1, alpha: 1)), (apple ?? [], CGColor(red: 1, green: 0.8, blue: 0, alpha: 1))] where q.count == 4 { c.addLines(between: (q + [q[0]]).map { CGPoint(x: $0.x * CGFloat(c.width), y: (1 - $0.y) * CGFloat(c.height)) }); c.setStrokeColor(color); c.strokePath() }
+      try! ImageTools.jpeg(c.makeImage()!, quality: 0.8)!.write(to: URL(fileURLWithPath: a[6] + "/blatt_\(n + 1).jpg")) }
+  case "lesbar": // lesbar <Druckbogen> <Ordner der App>: Anteil der gedruckten Zeilen, die sich im Scan fehlerfrei wiederfinden
+    let refs = await references(URL(fileURLWithPath: a[2])), dir = URL(fileURLWithPath: a[3])
+    for (k, scan) in scanFiles(dir).flatMap({ pages($0) }).enumerated() { guard let n = await identify(scan, refs) else { continue }
+      let want = Set(refs[n].words.lines.map(\.0)), got = Set((await words(scan)).lines.map(\.0)); print(json(["seite": k + 1, "app": dir.lastPathComponent, "blatt": n + 1, "zeilen": want.count, "gelesen": want.intersection(got).count])) }
   default: print("bilder | probe | werten | druck | papier | papierprobe") }
 } }
