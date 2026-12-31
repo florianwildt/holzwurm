@@ -199,6 +199,35 @@ Gemessen wurde in einem sauberen Klon des Commits. Beim ersten Lauf der Reihen 7
 
 Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-55796ee.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-55796ee.jsonl), [Bilder 20000–20299](Ergebnisse/bilder-20000-300-55796ee.jsonl), [Bilder 50000–50299](Ergebnisse/bilder-50000-300-55796ee.jsonl), [Bilder 70000–70299](Ergebnisse/bilder-70000-300-55796ee.jsonl)
 
+## Sechster Stand: Kern-Commit `4444b8f`
+
+31. Dezember 2026, derselbe Mac, derselbe Bildgenerator, dieselben Kriterien. Anlass waren die offene Lücke bei erwähnten Daten und der Eckenfehler bei Bild 70086.
+
+- **Erwähnte Daten:** „Ihre Bestellung vom …“, „Rechnung 12 vom …“ auf einer Mahnung oder ein Termin im Brieftext gelten nicht mehr als Belegdatum. Auf einer Rechnung meint „Rechnung Nr. 12 vom …“ weiterhin den Beleg selbst.
+- **Breite Fugen:** Bei 70086 lief wie bei 9098 eine Fuge in die Papierecke, nur breiter. Entfernt die feine Reinigung der Maske nichts, folgt jetzt eine gröbere.
+
+| Bilder | Ecken, unversehrt | Ecken, umgeknickt | Dokumenttyp | Belegdatum | Unternehmen | Alle drei Angaben ohne Sprachmodell |
+|---|---|---|---|---|---|---|
+| 1000–1299 | 270 von 270 | 30 von 30 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| 9000–9299 | 270 von 270 | 30 von 30 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| 20000–20299 | 270 von 270 | 30 von 30 | 300 von 300 | 300 von 300 | 300 von 300 | 299 von 300 |
+| 50000–50299 | 270 von 270 | 30 von 30 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| 70000–70299 | 270 von 270 | 30 von 30 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| 80000–80299 | 270 von 270 | 29 von 30 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| **110000–110299, neu** | 270 von 270 | 30 von 30 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+
+Nur die letzte Reihe war vorher unbenutzt. Mit 95 % Sicherheit liegt die wahre Quote bei Bildern dieser Art für alle drei Angaben zwischen 98,7 und 100 %, für die Ecken auf unversehrten Blättern zwischen 98,6 und 100 %, auf umgeknickten zwischen 88,6 und 100 %. Apple Vision fand dort auf den unversehrten Blättern 260 von 270 Mal alle Ecken. Auch hier gilt: derselbe Generator, dieselben erfundenen Unternehmen und Texte. Fehlerfreie Reihen heißen nicht, dass die Erkennung fehlerfrei ist.
+
+**Zwischenstand `c37aa35`:** Die Reihe 80000 bis 80299 war zuerst als neue Reihe für diesen Stand gemessen, mit 298 von 300 richtigen Ecken. Dabei zeigte sich, dass die gröbere Reinigung umgeknickte Ecken verschieben konnte (70013 und 80003). Seit `4444b8f` gilt sie nur, wenn sie wirklich ein breites Anhängsel entfernt. Weil die Reihe zur Korrektur beitrug, zählt sie nicht mehr als unbenutzt.
+
+**Bleibender Fehler:** Bei Bild 80243 (Muster, umgeknickte Ecke) liegt eine Ecke 1,7 % der Bilddiagonale daneben, knapp über der Grenze von 1,5 %.
+
+Entwickelt wurde das Datum mit den Bildern 4000 bis 4399 und ausgedachten Textzeilen. Entfernt man dort die Zeile mit dem Belegdatum, nahm die App vorher in 134 von 400 Fällen ein anderes Datum, nachher in keinem. Die Ecken wurden auf den Bildern 90000 bis 90239 und 91000 bis 91239 geprüft, je mit und ohne zusätzlich gezeichnete Linie, dazu auf 160 Bildern mit umgeknickter Ecke aus 100000 bis 101599. Dort wurde keine Ecke schlechter; mit gezeichneter Linie blieben 5 von 480 Bildern falsch. Diese Proben gehören nicht zu `messen.sh`.
+
+Gemessen wurde in einem sauberen Klon des Commits, jede Reihe einmal. Keine Texterkennung blieb leer. Gegenüber `55796ee` änderten sich in den fünf dort gemessenen Reihen bei Ecken und Angaben nur die Ecken von Bild 70086. Die Eckabstände wurden mit einem zweiten Programm nachgerechnet.
+
+Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-4444b8f.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-4444b8f.jsonl), [Bilder 20000–20299](Ergebnisse/bilder-20000-300-4444b8f.jsonl), [Bilder 50000–50299](Ergebnisse/bilder-50000-300-4444b8f.jsonl), [Bilder 70000–70299](Ergebnisse/bilder-70000-300-4444b8f.jsonl), [Bilder 80000–80299](Ergebnisse/bilder-80000-300-4444b8f.jsonl), [Bilder 110000–110299](Ergebnisse/bilder-110000-300-4444b8f.jsonl); Zwischenstand: [Bilder 70000–70299](Ergebnisse/bilder-70000-300-c37aa35.jsonl), [Bilder 80000–80299](Ergebnisse/bilder-80000-300-c37aa35.jsonl)
+
 ## Wiederholen
 
 ```bash
