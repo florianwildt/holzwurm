@@ -302,7 +302,7 @@ enum PageOutline {
         return best.score > 0 ? best.corners : nil
     }
 
-    private static func resampled(_ points: [CGPoint], count: Int) -> [CGPoint] {
+    static func resampled(_ points: [CGPoint], count: Int) -> [CGPoint] {
         var lengths: [CGFloat] = [0]
         for i in points.indices { let a = points[i], b = points[(i + 1) % points.count]; lengths.append(lengths[i] + hypot(b.x - a.x, b.y - a.y)) }
         var index = 0
@@ -314,7 +314,7 @@ enum PageOutline {
         }
     }
 
-    private static func smoothed(_ points: [CGPoint], radius: Int) -> [CGPoint] {
+    static func smoothed(_ points: [CGPoint], radius: Int) -> [CGPoint] {
         let n = points.count, share = 1 / CGFloat(2 * radius + 1)
         return points.indices.map { i in
             (-radius...radius).reduce(CGPoint.zero) { let p = points[(i + $1 + n) % n]; return CGPoint(x: $0.x + p.x * share, y: $0.y + p.y * share) }

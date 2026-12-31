@@ -23,9 +23,18 @@ enum CornerDetector {
         let base = ImageTools.scaled(image, maxDimension: 1600)
         if let best = await outlines(base).max(by: { $0.score < $1.score }) {
             let quad = await reconsidered(best.quad, in: base)
-            return PageOutline.withoutFalseWaves(checksCorners ? await cornerChecked(quad, in: base) : quad)
+            guard checksCorners else { return PageOutline.withoutFalseWaves(quad) }
+            if let top = await topSheet(quad, in: base) { return PageOutline.withoutFalseWaves(top) }
+            return PageOutline.withoutFalseWaves(await cornerChecked(quad, in: base))
         }
         return await straightEdges(image, deep: deep)
+    }
+
+    /// Löst das oberste Blatt aus einem Stapel heller Blätter; nil, wenn der Umriss schon zu einem einzelnen Blatt passt.
+    private static func topSheet(_ quad: Quad, in base: CGImage) async -> Quad? {
+        guard let edges = EdgeBitmap(base), PageStack.isDoubtful(quad, in: edges) else { return nil }
+        let handler = ImageRequestHandler(base), page = await DocumentVision.shared.page(handler, withMask: true)?.mask
+        return PageStack.topSheet([page].compactMap { $0 } + (await foregrounds(base, handler).map(\.mask)), in: edges, insteadOf: quad)
     }
 
     /// Neben hellen Gegenständen, etwa weißen Tasten, rutscht eine Ecke leicht vom Papier ab. Passt sie nach dem Verlängern der Seiten

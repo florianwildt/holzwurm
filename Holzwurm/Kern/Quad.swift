@@ -92,13 +92,21 @@ struct Projection {
 
     /// Wahres Verhältnis von Höhe zu Breite des fotografierten Blatts. Nimmt die übliche Brennweite einer Handykamera (26 mm) an.
     func steepness(width: CGFloat, height: CGFloat) -> CGFloat {
+        let (across, down) = edges(width, height)
+        return (down * down).sum().squareRoot() / max((across * across).sum().squareRoot(), 0.000001)
+    }
+
+    /// Kosinus des Winkels zwischen Ober- und Seitenkante im Raum: 0 bei einem rechtwinkligen Blatt. Dieselbe Brennweite wie oben.
+    func skew(width: CGFloat, height: CGFloat) -> CGFloat {
+        let (across, down) = edges(width, height)
+        return (across * down).sum() / max(((across * across).sum() * (down * down).sum()).squareRoot(), 0.000001)
+    }
+
+    /// Richtungen der Blattkanten im Raum; ihre Längen haben denselben Maßstab.
+    private func edges(_ width: CGFloat, _ height: CGFloat) -> (across: SIMD3<Double>, down: SIMD3<Double>) {
         let focal = 26 / 43.27 * hypot(width, height)
-        // Richtung der Blattkante im Raum; ihre Länge gilt für beide Kanten im selben Maßstab.
-        func edge(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CGFloat {
-            let dx = (x - z / 2) * width / focal, dy = (y - z / 2) * height / focal
-            return (dx * dx + dy * dy + z * z).squareRoot()
-        }
-        return edge(m[1], m[4], m[7]) / max(edge(m[0], m[3], m[6]), 0.000001)
+        func edge(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> SIMD3<Double> { SIMD3((x - z / 2) * width / focal, (y - z / 2) * height / focal, z) }
+        return (edge(m[0], m[3], m[6]), edge(m[1], m[4], m[7]))
     }
 
     func image(_ p: CGPoint) -> CGPoint { Self.apply(m, p) }

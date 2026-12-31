@@ -19,7 +19,7 @@ struct EdgeBitmap: Sendable {
         width = w; height = h; pixels = data
     }
 
-    private func color(_ x: CGFloat, _ y: CGFloat) -> SIMD3<Float> {
+    func color(_ x: CGFloat, _ y: CGFloat) -> SIMD3<Float> {
         let i = (min(max(Int(y), 0), height - 1) * width + min(max(Int(x), 0), width - 1)) * 4
         return SIMD3(Float(pixels[i]), Float(pixels[i + 1]), Float(pixels[i + 2]))
     }
