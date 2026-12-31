@@ -96,13 +96,65 @@ struct EdgeBitmap: Sendable {
                 return CGPoint(x: base[i].x + normals[i].x * d, y: base[i].y + normals[i].y * d)
             })
         }
+        guard let result = Self.joined(sides, around: quad, within: CGFloat(reach) * 1.6, width: w, height: h) else { return nil }
+        return Fit(quad: result, support: (supports.reduce(0, +) / 4 + supports.min()!) / 2)
+    }
+
+    /// Der gefundene Verlauf liegt oft ein bis drei Pixel neben dem Papier, denn eine kräftige Kante wirkt über mehrere Pixel gleich stark.
+    /// Rückt jede Seite so weit nach innen, dass kein Untergrund als dunkler Saum mitkommt; nach außen verschiebt sich nichts.
+    func trimmed(_ quad: Quad) -> Quad {
+        let w = CGFloat(width), h = CGFloat(height), stations = 81, projection = Projection(quad.corners), scale = max(w, h) / 1600
+        var moved = false
+        let sides = (0..<4).map { side -> [CGPoint] in
+            let base = (0..<stations).map { i -> CGPoint in
+                let t = CGFloat(i) / CGFloat(stations - 1)
+                let p = switch side { case 0: quad.map(t, 0, projection); case 1: quad.map(1, t, projection); case 2: quad.map(1 - t, 1, projection); default: quad.map(0, 1 - t, projection) }
+                return CGPoint(x: p.x * w, y: p.y * h)
+            }
+            let normals = base.indices.map { i -> CGPoint in
+                let a = base[max(i - 2, 0)], b = base[min(i + 2, stations - 1)], length = max(hypot(b.x - a.x, b.y - a.y), 0.001)
+                return CGPoint(x: (b.y - a.y) / length, y: -(b.x - a.x) / length)
+            }
+            let shifts = base.indices.map { i -> CGFloat? in
+                let c = base[i], n = normals[i]
+                func bright(_ d: CGFloat) -> Float {
+                    var sum: Float = 0
+                    for t in -3...3 { sum += color(c.x + n.x * d - n.y * CGFloat(t) * 1.5, c.y + n.y * d + n.x * CGFloat(t) * 1.5).sum() }
+                    return sum / 21
+                }
+                let profile = (0...28).map { bright((CGFloat($0) / 2 - 9) * scale) }
+                let paper = profile[0...8].sorted()[5], outside = profile[21...28].sorted()[3]
+                // Hebt sich der Untergrund kaum ab, gibt es keinen Saum und keine sichere Kante.
+                guard paper - outside > 25, let edge = profile.indices.first(where: { $0 > 6 && paper - profile[$0] > 0.2 * (paper - outside) && paper - profile[min($0 + 3, 28)] > 0.5 * (paper - outside) }) else { return nil }
+                return min((CGFloat(edge) / 2 - 9 - 0.5) * scale, 0)
+            }
+            guard shifts.compactMap({ $0 }).count > stations / 2 else { return base }
+            moved = true
+            // Neben einer umgeknickten Ecke fehlt Papier; dort rückt die Seite kaum weiter ein als sonst.
+            let usual = shifts.compactMap { $0 }.sorted(), deepest = usual[usual.count / 2] - scale
+            // Einzelne Ausreißer durch Schrift oder Schmutz am Rand fallen durch den Median der Nachbarn heraus.
+            let calm = shifts.indices.map { i -> CGFloat in
+                let near = shifts[max(i - 5, 0)...min(i + 5, stations - 1)].compactMap { $0 }.sorted()
+                return near.isEmpty ? 0 : max(near[near.count / 2], deepest)
+            }
+            return base.indices.map { i in
+                let part = calm[max(i - 2, 0)...min(i + 2, stations - 1)], d = part.reduce(0, +) / CGFloat(part.count)
+                return CGPoint(x: base[i].x + normals[i].x * d, y: base[i].y + normals[i].y * d)
+            }
+        }
+        return moved ? Self.joined(sides, around: quad, within: 12 * scale, width: w, height: h) ?? quad : quad
+    }
+
+    /// Verbindet vier Seitenverläufe zu einem Umriss. `limit`: So weit darf eine Ecke höchstens von der bisherigen abrücken.
+    private static func joined(_ sides: [[CGPoint]], around quad: Quad, within limit: CGFloat, width w: CGFloat, height h: CGFloat) -> Quad? {
+        let stations = sides[0].count
         // Ecken dort, wo sich die Verlängerungen benachbarter Seiten schneiden.
         var corners: [CGPoint] = []
         for corner in 0..<4 {
             let old = CGPoint(x: quad.corners[corner].x * w, y: quad.corners[corner].y * h)
-            let before = Self.line(sides[(corner + 3) % 4], from: stations - 12, to: stations - 3), after = Self.line(sides[corner], from: 2, to: 11)
+            let before = line(sides[(corner + 3) % 4], from: stations - 12, to: stations - 3), after = line(sides[corner], from: 2, to: 11)
             var point = old
-            if let hit = Self.intersection(before, after), hypot(hit.x - old.x, hit.y - old.y) < CGFloat(reach) * 1.6 { point = hit }
+            if let hit = intersection(before, after), hypot(hit.x - old.x, hit.y - old.y) < limit { point = hit }
             corners.append(CGPoint(x: min(max(point.x / w, 0), 1), y: min(max(point.y / h, 0), 1)))
         }
         var result = Quad(corners: corners)
@@ -111,7 +163,7 @@ struct EdgeBitmap: Sendable {
             [corners[side]] + sides[side][3..<stations - 3].map { CGPoint(x: min(max($0.x / w, 0), 1), y: min(max($0.y / h, 0), 1)) } + [corners[(side + 1) % 4]]
         }
         result.bends = PageOutline.bends(for: result, sides: normalized)
-        return Fit(quad: result, support: (supports.reduce(0, +) / 4 + supports.min()!) / 2)
+        return result
     }
 
     /// Verlängert an jeder Ecke probeweise eine der beiden Seiten aus ihrem sicheren Teil. Liefert die Fassung mit der deutlichsten

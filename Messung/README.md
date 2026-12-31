@@ -255,3 +255,15 @@ Gemessen an erzeugten Fotos, auf denen unter dem obersten Blatt ein bis drei wei
 Auf 500 Fotos einzelner Blätter (1000–1299, 9000–9099, 70000–70099) blieb jede Bewertung gleich, alle Ecken stimmen weiterhin. Von den zehn Originalfotos änderte sich nur Blatt 5. Das Blatt liegt jetzt richtig, zählt aber nicht als Beleg, weil die Lösung daran entwickelt wurde.
 
 Auf Stapeln dauert die Suche etwa eine halbe Sekunde länger, bei einzelnen Blättern gleich lang. Verglichen wurde auf dem Mac mit `4444b8f`. Wiederholen: `./stapel.sh 60 200`.
+
+## Dunkler Saum am Seitenrand (31. Dezember 2026)
+
+Auf fast allen Scans blieb ein schmaler Streifen Untergrund stehen. Eine kräftige Kante wirkt über mehrere Pixel gleich stark, und der Schnitt lag dann an ihrem äußeren Ende. Ein letzter Schritt sucht jetzt die Papierkante genau und rückt die Seiten nur nach innen.
+
+| | vorher | nachher |
+|---|---|---|
+| Saum auf den zehn echten Blättern, Mittel | 0,36 mm | 0,01 mm |
+| Eckfehler, 450 erzeugte Einzelblätter, Mittel | 0,17 % | 0,11 % |
+| Lage des Schnitts zur Papierkante | 0,28 mm außerhalb | 0,15 mm innerhalb |
+
+Alle 450 Einzelblätter (1000–1149, 9000–9149, 70000–70149) bleiben richtig, auf 120 Stapeln ändert sich die Trefferzahl nicht. Neben umgeknickten Ecken kann mehr leerer Rand wegfallen, dort waren es an einzelnen Stellen bis rund 2 mm. Auf Papier, das sich kaum vom Untergrund abhebt, bleibt der Schnitt wie bisher.

@@ -32,11 +32,15 @@ enum CornerDetector {
         let base = ImageTools.scaled(image, maxDimension: 1600)
         if let best = await outlines(base).max(by: { $0.score < $1.score }) {
             let quad = await reconsidered(best.quad, in: base)
-            guard checksCorners else { return PageOutline.withoutFalseWaves(quad) }
-            if let top = await topSheet(quad, in: base) { return PageOutline.withoutFalseWaves(top) }
-            return PageOutline.withoutFalseWaves(await cornerChecked(quad, in: base))
+            guard checksCorners else { return finished(quad, in: base) }
+            if let top = await topSheet(quad, in: base) { return finished(top, in: base) }
+            return finished(await cornerChecked(quad, in: base), in: base)
         }
         return await straightEdges(image, deep: deep)
+    }
+
+    private static func finished(_ quad: Quad, in base: CGImage) -> Quad {
+        PageOutline.withoutFalseWaves(EdgeBitmap(base)?.trimmed(quad) ?? quad)
     }
 
     /// Löst das oberste Blatt aus einem Stapel heller Blätter; nil, wenn der Umriss schon zu einem einzelnen Blatt passt.
