@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Holzwurm – Dokumentenscanner für das iPhone</title>
-<meta name="description" content="Papier scannen, Text erkennen und als durchsuchbares PDF ablegen. Quelloffen und ohne Tracking.">
+<title>Holzwurm – Belegscanner für das iPhone, ohne Abo</title>
+<meta name="description" content="Erkennt Dokumenttyp, Unternehmen und Datum, benennt das PDF und legt es ab. Im Standard kostenlos, ohne Abo und ohne Werbung.">
 <link rel="canonical" href="https://florianwildt.github.io/holzwurm/">
 <link rel="alternate" hreflang="de" href="https://florianwildt.github.io/holzwurm/">
 <link rel="alternate" hreflang="en" href="https://florianwildt.github.io/holzwurm/en/">
-<meta property="og:title" content="Holzwurm – Dokumentenscanner für das iPhone">
-<meta property="og:description" content="Papier scannen, Text erkennen und als durchsuchbares PDF ablegen. Quelloffen und ohne Tracking.">
+<meta property="og:title" content="Holzwurm – Belegscanner für das iPhone, ohne Abo">
+<meta property="og:description" content="Erkennt Dokumenttyp, Unternehmen und Datum, benennt das PDF und legt es ab. Im Standard kostenlos, ohne Abo und ohne Werbung.">
 <meta property="og:image" content="https://florianwildt.github.io/holzwurm/assets/logo.png">
 <link rel="icon" href="./assets/logo.png">
 <link rel="stylesheet" href="./assets/style.css">
@@ -20,8 +20,8 @@
 <main>
 <section class="hero">
 <div>
-<h1>Papier rein, fertiges PDF raus.</h1>
-<p>Holzwurm ist ein Dokumentenscanner für das iPhone. Er öffnet sich direkt mit der Kamera, liest den Text mit und schlägt Name und Ablageort vor.</p>
+<h1>Der Scanner, der deine Belege liest.</h1>
+<p>Holzwurm erkennt Dokumenttyp, Unternehmen und Datum, gibt dem PDF einen passenden Namen und legt es im richtigen Ordner ab. Im Standard kostenlos, ohne Abo.</p>
 <a class="button" href="https://github.com/florianwildt/holzwurm">Quellcode auf GitHub</a>
 <span class="note">In Entwicklung, noch nicht im App Store. Benötigt iOS 27.2.</span>
 </div>
@@ -30,18 +30,25 @@
 <h2>Vom Blatt zum Dokument</h2>
 <div class="shots">
 <figure><img class="shot" src="./assets/scannen.jpg" width="660" height="1435" loading="lazy" alt="Kameraansicht mit erkanntem Blatt"><figcaption>Seiten nacheinander aufnehmen</figcaption></figure>
-<figure><img class="shot" src="./assets/zuschneiden.jpg" width="660" height="1435" loading="lazy" alt="Ansicht zum Verschieben der Ecken"><figcaption>Ecken prüfen und verschieben</figcaption></figure>
+<figure><img class="shot" src="./assets/zuschneiden.jpg" width="660" height="1435" loading="lazy" alt="Ansicht zum Verschieben der Ecken"><figcaption>Ecken sitzen meist von selbst</figcaption></figure>
 <figure><img class="shot" src="./assets/dokumente.jpg" width="660" height="1435" loading="lazy" alt="Dokumentenliste mit Suche"><figcaption>Später nach Inhalt suchen</figcaption></figure>
 </div>
-<h2>Was die App übernimmt</h2>
+<h2>Erkennt, was auf dem Papier steht</h2>
 <dl>
-<div><dt>Ecken und Ausrichtung</dt><dd>Holzwurm sucht die Papierkanten, entzerrt die Seite und dreht sie anhand des Textes richtig herum. Ecken lassen sich jederzeit von Hand verschieben.</dd></div>
-<div><dt>Durchsuchbare PDFs</dt><dd>Texterkennung läuft bei jedem Scan mit, auch für Handschrift. Die Suche findet Namen und Inhalte aller Dokumente. Griechische Schrift wird nicht erkannt.</dd></div>
-<div><dt>Passender Dateiname</dt><dd>Datum, Dokumenttyp und Unternehmen werden vom Beleg gelesen und als Name vorgeschlagen.</dd></div>
-<div><dt>Eigene Zielordner</dt><dd>Belege eines Typs oder Unternehmens landen auf Wunsch automatisch im richtigen Ordner in „Dateien“.</dd></div>
-<div><dt>Fotos und PDFs übernehmen</dt><dd>Vorhandene Fotos importieren oder Bilder und PDFs aus anderen Apps an Holzwurm teilen.</dd></div>
-<div><dt>Kleine Dateien</dt><dd>Die Dateigröße ist in drei Stufen einstellbar.</dd></div>
+<div><dt>Typ, Unternehmen und Datum</dt><dd>Holzwurm unterscheidet zehn Dokumenttypen, darunter Rechnung, Quittung, Vertrag, Mahnung und Kontoauszug. Daraus entsteht ein Name wie „2026-12-29_Rechnung_Musterfirma“.</dd></div>
+<div><dt>Lernt aus deinen Korrekturen</dt><dd>Berichtigst du ein Unternehmen, merkt sich Holzwurm das und erkennt es auf dem nächsten Beleg wieder.</dd></div>
+<div><dt>Ecken, die sich selbst verbessern</dt><dd>Während du weiterscannst, prüft die App im Hintergrund die Papierkanten noch einmal gründlich. Sie glättet gewölbte Seiten, entfernt Schatten und füllt umgeknickte Ecken. Von Hand ändern kannst du alles.</dd></div>
+<div><dt>Viele Sprachen</dt><dd>Die Oberfläche gibt es in 24 Sprachen. Belege erkennt Holzwurm unabhängig davon, zum Beispiel auch auf Französisch, Polnisch oder Türkisch. Griechische Schrift wird nicht erkannt.</dd></div>
 </dl>
+<h2>Legt ab und findet wieder</h2>
+<dl>
+<div><dt>Ganz normale Dateien</dt><dd>Jeder Scan liegt als PDF in „Dateien“ und, solange du das nicht abschaltest, in iCloud Drive. Du kommst auch ohne Holzwurm an deine Dokumente.</dd></div>
+<div><dt>Favoriten für deine Ordner</dt><dd>Lege Zielordner fest, auch in iCloud Drive. Belege eines Typs oder Unternehmens landen dann automatisch dort.</dd></div>
+<div><dt>Volltextsuche</dt><dd>Die Suche findet Namen und Inhalte aller Dokumente und markiert die Fundstelle auf der Seite. Auch Handschrift wird gelesen.</dd></div>
+<div><dt>Fotos und PDFs übernehmen</dt><dd>Vorhandene Fotos importieren oder Bilder und PDFs aus anderen Apps an Holzwurm teilen.</dd></div>
+</dl>
+<h2>Kostenlos, ohne Abo</h2>
+<p class="text">Holzwurm wird im Standard kostenlos sein, ohne Werbung und ohne Abo. Geplant sind Zusatzfunktionen, die du bei Bedarf einmalig und günstig freischaltest.</p>
 <h2>Deine Dokumente bleiben bei dir</h2>
 <p class="text">Bilder und Text verarbeitet Holzwurm auf dem iPhone. Es gibt kein Konto, keinen eigenen Server, keine Werbung und kein Tracking. Die PDFs liegen in „Dateien“ und in deinem iCloud Drive, solange du das nicht abschaltest. <a href="./datenschutz/">Datenschutzerklärung</a></p>
 </main>

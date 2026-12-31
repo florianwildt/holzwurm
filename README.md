@@ -2,7 +2,7 @@
 
 [Website](https://florianwildt.github.io/holzwurm/) · [English website](https://florianwildt.github.io/holzwurm/en/) · [Datenschutz](https://florianwildt.github.io/holzwurm/datenschutz/)
 
-Holzwurm ist ein Dokumentenscanner für das iPhone. Er öffnet sich direkt mit der Kamera, erkennt den Text und legt durchsuchbare PDFs ab. Die App ist in Entwicklung und noch nicht im App Store.
+Holzwurm ist ein Belegscanner für das iPhone. Er erkennt Dokumenttyp, Unternehmen und Datum, benennt das durchsuchbare PDF und legt es im richtigen Ordner ab. Im Standard wird er kostenlos sein, ohne Abo und ohne Werbung. Die App ist in Entwicklung und noch nicht im App Store.
 
 *Holzwurm, called Paperworm in English, is an open-source document scanner for iPhone, available in 23 official EU languages and Turkish.*
 
@@ -15,12 +15,13 @@ Holzwurm ist ein Dokumentenscanner für das iPhone. Er öffnet sich direkt mit d
 
 ## Funktionen
 
+- Erkennt zehn Dokumenttypen, Unternehmen und Datum und lernt aus Korrekturen
 - Automatische oder manuelle Aufnahme beliebig vieler Seiten
-- Kantenerkennung, Entzerrung und automatisches Drehen, alles von Hand korrigierbar
+- Kantenerkennung mit gründlicher Nachprüfung im Hintergrund, Entzerrung und automatisches Drehen, alles von Hand korrigierbar
 - Texterkennung einschließlich Handschrift und Suche über Namen und Inhalte
-- Namensvorschlag aus Datum, Dokumenttyp und Unternehmen
+- Dateiname aus Datum, Dokumenttyp und Unternehmen
 - Oberfläche in 23 EU-Amtssprachen (alle außer Griechisch) und Türkisch
-- Ablage in „Dateien“, iCloud Drive und eigenen Zielordnern
+- Ablage in „Dateien“, iCloud Drive und Favoriten: eigene Zielordner, nach Typ oder Unternehmen automatisch gewählt
 - Import von Fotos sowie Bilder und PDFs über das Teilen-Menü
 - Einstellbare Komprimierung, Farbe oder Schwarz-Weiß
 - Kein Konto, kein eigener Server, kein Tracking, keine Fremdbibliotheken
