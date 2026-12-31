@@ -64,15 +64,29 @@ enum TextReader {
     }
 
     /// Vision ersetzt oder ergänzt am Ende von Zahlen manchmal Zeichen: „28/07/202ął“, „16.11.2015îŘŚ“.
-    private static func isGarbled(_ text: String) -> Bool { text.contains(#/\d[\u{00C0}-\u{017F}]/#) }
+    /// Oder es hängt einem Datum eine Ziffer an: „2026-03-081“, „08.03.20261“.
+    private static func isGarbled(_ text: String) -> Bool { garbledPart(of: text) != nil }
+
+    /// Ab wo eine Zeile nicht mehr verlässlich ist. Welche Ziffer eines zu langen Datums falsch ist, bleibt offen; deshalb zählt dort der ganze letzte Teil.
+    static func garbledPart(of text: String) -> Range<String.Index>? {
+        if let match = text.firstMatch(of: #/\d[\u{00C0}-\u{017F}]/#) { return match.range }
+        let day = #/(?:^|[^\d\-.\/])(?:(?:19|20)\d{2}-(?:0\d|1[0-2])-|(?:0?[1-9]|[12]\d|3[01])(?:\.\s?(?:0?[1-9]|1[0-2])\.\s?|\/(?:0?[1-9]|[12]\d|3[01])\/|-(?:0?[1-9]|1[0-2])-|\.?\s\p{L}{3,9}\.?\s)(?=(?:19|20)\d{3}(?!\d)))(\d{3}|\d{5})(?![\d\-.\/]\d|\d)/#
+        for match in text.matches(of: day) {
+            // Beleg-, Artikel- und Kontonummern sehen manchmal genauso aus.
+            let before = text[..<match.range.lowerBound].lowercased()
+            if before.contains(#/(?:nr|no|nos|num\p{L}*|n[°º]|nº|nummer|\p{L}+nummer|art|artikel|item|sku|konto|account|ref\p{L}*|id|iban|tel|č|br)[^\p{L}\d]*$/#) { continue }
+            return match.1.startIndex..<match.1.endIndex
+        }
+        return nil
+    }
 
     /// Der enge Ausschnitt allein wird meist richtig gelesen. Er gilt nur, wenn der unversehrte Anfang übereinstimmt.
     private static func readAgain(_ text: String, at local: CGRect, in piece: CGImage, _ request: RecognizeTextRequest) async -> String? {
         let width = CGFloat(piece.width), height = CGFloat(piece.height), rim = local.height * height * 0.4
         let area = CGRect(x: local.minX * width, y: (1 - local.maxY) * height, width: local.width * width, height: local.height * height).insetBy(dx: -rim, dy: -rim).integral
-        guard let cut = text.firstMatch(of: #/\d[\u{00C0}-\u{017F}]/#), let crop = piece.cropping(to: area) else { return nil }
-        let intact = text[..<cut.range.lowerBound], found = (try? await ImageRequestHandler(crop).perform(request)) ?? []
-        return found.compactMap { $0.topCandidates(1).first?.string }.first { $0.hasPrefix(intact) && !isGarbled($0) }
+        guard let cut = garbledPart(of: text), let crop = piece.cropping(to: area) else { return nil }
+        let intact = text[..<cut.lowerBound], found = (try? await ImageRequestHandler(crop).perform(request)) ?? []
+        return found.compactMap { $0.topCandidates(1).first?.string }.first { $0.hasPrefix(intact) && $0.count > intact.count && !isGarbled($0) }
     }
 
     /// Vision lässt selten eine gut lesbare Zeile ganz aus. Die schnelle Suche nach Schriftstellen findet sie, der enge Ausschnitt wird dann gelesen.

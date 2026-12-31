@@ -457,19 +457,21 @@ enum DocumentReader {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .current
         let latest = Date.now.addingTimeInterval(86_400 * 2), heights = lines.map(\.box.height).sorted(), monthFirst = isMonthFirst(lines, region: region), foreign = ForeignWords.language(of: lines)
         func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
-        var best: (date: Date, score: Int)?
+        // Ohne Datum: ein beschriftetes, aber verlesenes Datum. Gewinnt es, bleibt das Belegdatum offen, statt ein anderes auszugeben.
+        var best: (date: Date?, score: Int)?
         for (index, line) in lines.enumerated() {
-            let own = foreign == nil ? line.text.lowercased() : ForeignWords.folded(line.text), all = dates(in: own, calendar, monthFirst: monthFirst, foreign: foreign)
+            let own = foreign == nil ? line.text.lowercased() : ForeignWords.folded(line.text), all = dates(in: own, calendar, monthFirst: monthFirst, foreign: foreign).map { (date: Date?.some($0.date), range: $0.range) } + (TextReader.garbledPart(of: own).map { [(date: nil, range: $0)] } ?? [])
             guard !all.isEmpty else { continue }
             let context = (index > 0 ? lines[index - 1].text.lowercased() + " " : "") + own, label = label(of: line, in: lines) ?? ""
             var lastCaption = label
-            for (found, range) in all.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where found <= latest && calendar.component(.year, from: found) >= 1990 {
+            for (found, range) in all.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where found.map({ $0 <= latest && calendar.component(.year, from: $0) >= 1990 }) ?? true {
                 // Bei mehreren Daten in einer Zeile gilt der Text zwischen dem vorigen und diesem Datum.
                 let start = all.map(\.range.upperBound).filter { $0 <= range.lowerBound }.max() ?? own.startIndex
                 let before = String(own[start..<range.lowerBound]), caption = before.contains(where: \.isLetter) ? before : label
                 // Beim zweiten Datum einer Spanne gilt die Beschriftung des ersten weiter.
                 if before.contains(where: \.isLetter) { lastCaption = before }
                 if isDeadline(lastCaption, foreign: foreign) { continue }
+                if found == nil, !has(caption, #"datum\b|\bdate\b"#), foreign == nil || !ForeignWords.contains(ForeignWords.folded(caption), ForeignWords.dateLabel) { continue }
                 var score = 0
                 if own.contains("datum") || has(own, #"\bdate\b"#) { score += 3 } else if has(context + " " + label, #"datum|\bdate\b"#) { score += 1 }
                 if has(context, issueDate) || has(label, issueDate) { score += 3 }
