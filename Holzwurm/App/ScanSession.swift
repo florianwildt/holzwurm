@@ -17,6 +17,8 @@ import UIKit
     var storedNumber: Int?
     /// Automatisch erkannte Ecken; bleiben beim Verschieben von Hand erhalten.
     @ObservationIgnored var detected: Quad?
+    /// Wie es zur Aufnahme kam; nil bei importierten Fotos.
+    @ObservationIgnored var capture: CaptureReport?
     var cornersAreChecked = false
     var preview: UIImage?
     var isUnreadable = false
@@ -86,7 +88,7 @@ import UIKit
 
     struct MatchID: Equatable { var page: UUID; var index: Int }
     private struct PageState: Equatable { var id: UUID; var recipe: PageRecipe }
-    private struct Record: Codable { var id: UUID; var recipe: PageRecipe; var cornersAreManual, turnsAreManual: Bool; var detected: Quad? }
+    private struct Record: Codable { var id: UUID; var recipe: PageRecipe; var cornersAreManual, turnsAreManual: Bool; var detected: Quad?; var capture: CaptureReport? }
 
     init(settings: AppSettings, library: Library, editing entry: DocumentEntry? = nil, page: Int = 1) {
         self.settings = settings; self.library = library; self.entry = entry
@@ -106,10 +108,10 @@ import UIKit
 
     // MARK: Seiten
 
-    func add(_ data: Data) {
+    func add(_ data: Data, report: CaptureReport? = nil) {
         let id = UUID(), url = folder.appendingPathComponent("\(id.uuidString).jpg")
         do { try data.write(to: url, options: .atomic) } catch { problem = error.localizedDescription; return }
-        append(id, url)
+        append(id, url, report)
         currentID = id
     }
 
@@ -128,8 +130,10 @@ import UIKit
         return id
     }
 
-    private func append(_ id: UUID, _ url: URL) {
-        pages.append(ScanPage(id: id, original: url, recipe: PageRecipe(color: settings.color, fillsCorners: settings.fillsCorners)))
+    private func append(_ id: UUID, _ url: URL, _ report: CaptureReport? = nil) {
+        let page = ScanPage(id: id, original: url, recipe: PageRecipe(color: settings.color, fillsCorners: settings.fillsCorners))
+        page.capture = report
+        pages.append(page)
         changed()
     }
 
@@ -436,7 +440,7 @@ import UIKit
 
     /// Das Dokument ist schon sicher; fehlt ein Original, wird das gemeldet, aber nichts zurückgenommen.
     private func keepOriginals(of done: [ScanPage], scan: Data, for saved: DocumentEntry) {
-        let record = OriginalsRecord(pages: done.map { OriginalsRecord.Page(recipe: $0.recipe, detected: $0.detected, cornersAreManual: $0.cornersAreManual, turnsAreManual: $0.turnsAreManual) }, scan: Originals.checksum(scan))
+        let record = OriginalsRecord(pages: done.map { OriginalsRecord.Page(recipe: $0.recipe, detected: $0.detected, cornersAreManual: $0.cornersAreManual, turnsAreManual: $0.turnsAreManual, capture: $0.capture) }, scan: Originals.checksum(scan))
         do { try Originals.stage(done.map(\.original), record, for: saved.id) } catch { problem = error.localizedDescription }
         Task { await library.exportOriginals() }
     }
@@ -447,7 +451,7 @@ import UIKit
 
     private func persist() {
         guard entry == nil else { return }
-        let records = pages.map { Record(id: $0.id, recipe: $0.recipe, cornersAreManual: $0.cornersAreManual, turnsAreManual: $0.turnsAreManual, detected: $0.detected) }
+        let records = pages.map { Record(id: $0.id, recipe: $0.recipe, cornersAreManual: $0.cornersAreManual, turnsAreManual: $0.turnsAreManual, detected: $0.detected, capture: $0.capture) }
         try? JSONEncoder().encode(records).write(to: recordFile, options: .atomic)
     }
 
@@ -457,7 +461,7 @@ import UIKit
             let url = folder.appendingPathComponent("\(record.id.uuidString).jpg")
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             let page = ScanPage(id: record.id, original: url, recipe: record.recipe)
-            page.cornersAreManual = record.cornersAreManual; page.turnsAreManual = record.turnsAreManual; page.detected = record.detected
+            page.cornersAreManual = record.cornersAreManual; page.turnsAreManual = record.turnsAreManual; page.detected = record.detected; page.capture = record.capture
             return page
         }
         currentID = pages.last?.id

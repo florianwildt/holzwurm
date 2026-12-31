@@ -9,18 +9,27 @@ enum PageStack {
     static func topSheet(_ masks: [PageMask], in edges: EdgeBitmap, lines: PrintedLines, insteadOf quad: Quad) -> Quad? {
         guard isDoubtful(quad, in: edges) else { return nil }
         let w = CGFloat(edges.width), h = CGFloat(edges.height), text = lines.mainText(width: w, height: h)
-        let around = text.map { text in
-            text.lines.portions(angle: text.angle, width: w, height: h).flatMap { edges.sheets(around: $0.points(width: w, height: h), angle: text.angle).prefix(10) }
-        } ?? []
+        // Strenger getrennt nach Richtung fallen Zeilen eines schräg darunter liegenden Blatts heraus.
+        let texts = [0.11, 0.05].compactMap { lines.mainText(width: w, height: h, tolerance: $0) }
+        let around = texts.enumerated().filter { $0.offset == 0 || $0.element.lines.count < texts[0].lines.count }.flatMap { _, text in
+            text.lines.portions(angle: text.angle, width: w, height: h).flatMap { edges.sheets(around: $0.points(width: w, height: h), angle: text.angle) }
+        }
         let found = masks.flatMap { mask in sheets(mask, edges) + around.compactMap { settled($0, mask, edges) } }
-        return found.filter { entry in
+        let fitting = found.filter { entry in
             entry.quality > 1.45 && misfit(entry.quad.corners, edges) < 0.08 && PageOutline.step(entry.quad) < 0.04 && entry.quad.area > quad.area * 0.5 && text?.lines.areCut(by: entry.quad, width: w, height: h) != true
-        }.max { $0.quality < $1.quality }?.quad
+        }
+        // Sind mehrere fast gleich deutlich, ragen die größeren auf ein Blatt darunter; das oberste liegt innen.
+        guard let best = fitting.map(\.quality).max() else { return nil }
+        return fitting.filter { $0.quality > best - 0.1 }.min { $0.quad.area < $1.quad.area }?.quad
     }
 
     /// Kein Blatt hat im Raum so schiefe Winkel oder so steile Absätze im Rand; dann stammen die Ecken oft von verschiedenen Blättern.
     static func isDoubtful(_ quad: Quad, in edges: EdgeBitmap) -> Bool {
-        let w = CGFloat(edges.width), h = CGFloat(edges.height), projection = Projection(quad.corners)
+        isDoubtful(quad, width: CGFloat(edges.width), height: CGFloat(edges.height))
+    }
+
+    static func isDoubtful(_ quad: Quad, width w: CGFloat, height h: CGFloat) -> Bool {
+        let projection = Projection(quad.corners)
         if PageOutline.step(quad) > 0.04 || abs(projection.skew(width: w, height: h)) > 0.06 { return true }
         // Fast A4, aber etwas zu lang oder zu breit: Darunter kann der Rand eines zweiten Blatts hervorschauen.
         let steepness = projection.steepness(width: w, height: h), shape = abs(max(steepness, 1 / steepness) / 2.0.squareRoot() - 1)
@@ -28,7 +37,7 @@ enum PageStack {
     }
 
     /// Abweichung von einem rechtwinkligen Blatt im A4-Verhältnis; kleine Fehler durch gewelltes Papier zählen nicht.
-    private static func misfit(_ corners: [CGPoint], _ edges: EdgeBitmap) -> CGFloat {
+    static func misfit(_ corners: [CGPoint], _ edges: EdgeBitmap) -> CGFloat {
         let w = CGFloat(edges.width), h = CGFloat(edges.height), projection = Projection(corners), steepness = projection.steepness(width: w, height: h)
         let shape = abs(max(steepness, 1 / steepness) / 2.0.squareRoot() - 1)
         return 5 * max(abs(projection.skew(width: w, height: h)) - 0.02, 0) + 4 * max(shape - 0.03, 0)

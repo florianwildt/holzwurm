@@ -326,6 +326,9 @@ struct GrayBitmap {
         CGFloat(pixels[min(max(Int(y), 0), height - 1) * width + min(max(Int(x), 0), width - 1)])
     }
 
+    /// Helligkeit an einer Stelle zwischen 0 und 1.
+    func value(at p: CGPoint) -> CGFloat { value(p.x * CGFloat(width), p.y * CGFloat(height)) }
+
     private struct Side {
         let start: CGPoint, direction: CGPoint, normal: CGPoint, length: CGFloat
         func point(_ t: CGFloat, _ offset: CGFloat) -> CGPoint {

@@ -21,6 +21,8 @@ struct OriginalsRecord: Codable, Sendable {
         var turnsAreManual = false
         /// Spätere Bearbeitungen des gesicherten Scans, der Reihe nach.
         var edits: [PageRecipe] = []
+        /// Protokoll des Auslösers, damit sich verpasste Aufnahmen später erklären lassen.
+        var capture: CaptureReport?
     }
     /// Seiten in der Reihenfolge des PDFs.
     var pages: [Page]

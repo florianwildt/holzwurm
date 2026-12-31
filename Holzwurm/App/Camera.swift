@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CoreImage
 import Observation
 import SwiftUI
 import UIKit
@@ -14,7 +15,7 @@ import UIKit
     private(set) var isCapturing = false
     var capturesAutomatically = true { didSet { if capturesAutomatically != oldValue { shutter.reset(); progress = 0 } } }
     var flash = FlashSetting.auto
-    @ObservationIgnored var onPhoto: ((Data) -> Void)?
+    @ObservationIgnored var onPhoto: ((Data, CaptureReport?) -> Void)?
     @ObservationIgnored var onQuad: ((Quad?) -> Void)?
     /// Mitte der gezeigten Seite in der Vorschau; nil ohne Rahmen.
     @ObservationIgnored fileprivate(set) var pageCenter: CGPoint?
@@ -27,11 +28,13 @@ import UIKit
     @ObservationIgnored private var isConfigured = false
     @ObservationIgnored private var wantsToRun = false
     @ObservationIgnored private var photoReader: PhotoReader?
-    @ObservationIgnored var captureAngle: CGFloat = 90
+    @ObservationIgnored var captureAngle: CGFloat = 90 { didSet { frames.setQuarterTurns(Int((captureAngle / 90).rounded())) } }
 
     @ObservationIgnored private var tracker = QuadTracker()
 
     @ObservationIgnored private var shutter = AutoShutter()
+    @ObservationIgnored private var log = CaptureLog()
+    @ObservationIgnored private var report: CaptureReport?
 
     func start() async {
         wantsToRun = true
@@ -44,7 +47,7 @@ import UIKit
             guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else { state = .unavailable; return }
             self.device = device
             isConfigured = true
-            frames.onResult = { [weak self] finding in Task { @MainActor in self?.receive(finding) } }
+            frames.onResult = { [weak self] finding, result in Task { @MainActor in self?.receive(finding, result) } }
             let session = session, output = output, frames = frames
             let ready = await withCheckedContinuation { continuation in
                 queue.async { continuation.resume(returning: Self.configure(session, device, output, frames)) }
@@ -64,7 +67,8 @@ import UIKit
 
     func stop() {
         wantsToRun = false
-        shutter.reset(); progress = 0; tracker = QuadTracker(); onQuad?(nil)
+        shutter.reset(); progress = 0; tracker = QuadTracker(); log = CaptureLog(); onQuad?(nil)
+        frames.reset()
         let session = session
         queue.async { if session.isRunning { session.stopRunning() } }
     }
@@ -107,7 +111,9 @@ import UIKit
         }
     }
 
-    func capture() {
+    func capture() { capture(isAutomatic: false) }
+
+    private func capture(isAutomatic: Bool) {
         guard state == .running, !isCapturing else { return }
         #if targetEnvironment(simulator)
         isCapturing = true
@@ -120,6 +126,7 @@ import UIKit
         #else
         guard session.isRunning, let connection = output.connection(with: .video) else { return }
         isCapturing = true
+        report = log.finish(at: CACurrentMediaTime(), isAutomatic: isAutomatic, wasWaiting: capturesAutomatically)
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
         settings.maxPhotoDimensions = output.maxPhotoDimensions
         settings.photoQualityPrioritization = .balanced
@@ -137,27 +144,37 @@ import UIKit
         shutter.didCapture(); progress = 0
         guard let data else { return }
         captureCount += 1
-        onPhoto?(data)
+        onPhoto?(data, report)
+        report = nil
     }
 
-    private func receive(_ finding: CornerDetector.Finding?) {
+    private func receive(_ quick: CornerDetector.Finding?, _ result: LiveOutline.Result) {
         guard wantsToRun else { return }
         // Die Automatik urteilt nach dem unveränderten Fund, der Rahmen zeigt den beruhigten.
+        var finding: CornerDetector.Finding?
+        if case .found(let found) = result { finding = found }
         onQuad?(tracker.update(finding.map { $0.fitted ?? $0.quad }))
         guard !isCapturing else { return }
-        shutter.update(finding, isFocusing: device?.isAdjustingFocus == true)
+        // Solange der genaue Blick läuft, wartet die Automatik, statt die Seite für verschwunden zu halten.
+        if case .found = result { shutter.update(finding, isFocusing: device?.isAdjustingFocus == true) }
+        log.note(at: CACurrentMediaTime(), quick: quick, result: result, shutter: shutter)
         guard capturesAutomatically else { return }
         progress = shutter.progress
-        if progress >= 1 { capture() }
+        if progress >= 1 { capture(isAutomatic: true) }
     }
 }
 
 /// Reicht einzelne Bilder an die Randerkennung; ist sie noch beschäftigt, werden Bilder übersprungen.
 private final class FrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    var onResult: (@Sendable (CornerDetector.Finding?) -> Void)?
+    var onResult: (@Sendable (CornerDetector.Finding?, LiveOutline.Result) -> Void)?
+    private let live = LiveOutline()
     private let lock = NSLock()
     private var isBusy = false
     private var last = 0.0
+    private var quarterTurns = 1
+
+    func setQuarterTurns(_ turns: Int) { lock.withLock { quarterTurns = turns } }
+    func reset() { Task { await live.reset() } }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let time = sampleBuffer.presentationTimeStamp.seconds
@@ -165,9 +182,10 @@ private final class FrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferD
         last = time
         nonisolated(unsafe) let frame = buffer
         Task.detached(priority: .userInitiated) { [self] in
-            let finding = await CornerDetector.quick(frame)
+            let finding = await CornerDetector.quick(frame), turns = lock.withLock { quarterTurns }
+            let result = await live.update(finding, in: CIImage(cvPixelBuffer: frame), quarterTurns: turns)
             lock.withLock { isBusy = false }
-            onResult?(finding)
+            onResult?(finding, result)
         }
     }
 }

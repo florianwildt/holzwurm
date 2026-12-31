@@ -56,14 +56,14 @@ struct ScanView: View {
         .toolbar { toolbarButtons }
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar(usesToolbar ? .automatic : .hidden, for: .navigationBar)
-        .sensoryFeedback(.impact, trigger: camera.captureCount)
+        .sensoryFeedback(.impact(weight: .heavy, intensity: 1), trigger: camera.captureCount)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         .onChange(of: camera.captureCount) { withAnimation(.snappy(duration: 0.25)) { confirmation = .init(number: camera.captureCount, center: camera.pageCenter) } }
         .task(id: confirmation?.number) {
             guard confirmation != nil, (try? await Task.sleep(for: .seconds(1.4))) != nil else { return }
             withAnimation(.easeOut(duration: 0.3)) { confirmation = nil }
         }
-        .onAppear { camera.onPhoto = { session.add($0) }; apply() }
+        .onAppear { camera.onPhoto = { session.add($0, report: $1) }; apply() }
         .onDisappear { camera.stop(); confirmation = nil }
         .onChange(of: settings.capturesAutomatically) { apply() }
         .onChange(of: settings.flash) { apply() }

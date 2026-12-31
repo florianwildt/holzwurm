@@ -286,4 +286,33 @@ Grenzen: Die Logik wurde an denselben 46 Fotos entwickelt und nur auf dem Mac ge
 
 - [automatik.sh](automatik.sh), [Automatik.swift](Automatik.swift): Ablauf, mit eigenen Fotos wiederholbar
 
-**Ecken auf denselben 46 Fotos:** Nach Augenschein sitzen sie auf 43. Falsch sind drei von sieben Fotos eines Papierstapels.
+**Ecken auf denselben 46 Fotos:** Nach Augenschein saßen sie auf 43. Falsch waren drei von sieben Fotos eines Papierstapels; siehe nächster Abschnitt.
+
+## Rahmen in der Kamera und zweite Runde Papierstapel (31. Dezember 2026)
+
+Eine dritte Reihe mit 54 echten Fotos zeigte: Der blaue Rahmen in der Kamera lag auf zwölf Fotos sichtbar falsch, auf sechs Papierstapeln und sechsmal bei umgeknickter Ecke. Er stammt aus der schnellen Erkennung, der fertige Scan aus der genauen. Jetzt läuft bei fragwürdiger Form die genaue Erkennung im Hintergrund, und ihr Ergebnis wandert mit dem Bild mit. Bis dahin erscheint kein Rahmen.
+
+Nachgestellte Kamerabilder mit zitternder Hand, quer wie vom Sensor, zehn Sekunden je Foto. Falsch heißt: eine Ecke liegt mehr als 3 % der Bildbreite oder -höhe neben der des fertigen Scans.
+
+| 13 Stapelfotos, 6 mit umgeknickter Ecke | vorher | nachher |
+|---|---|---|
+| Fotos, auf denen der Rahmen zeitweise oder dauernd falsch lag | 18 von 19 | 0 von 19 |
+| Rahmen erscheint bei umgeknickter Ecke | sofort, falsch | nach rund 0,2 Sekunden |
+| Rahmen erscheint auf Stapeln | meist sofort, falsch | nach 1,7 bis 4,7 Sekunden |
+
+Die Suche nach dem obersten Blatt beachtet jetzt früher, ob die Form zu einem Blatt passt, trennt Textzeilen strenger nach Richtung und nimmt bei fast gleicher Güte das innere Blatt.
+
+| Ecken richtig | vorher | nachher |
+|---|---|---|
+| 46 echte Fotos (zweite Reihe), nach Augenschein | 43 | 46 |
+| 54 echte Fotos (dritte Reihe), nach Augenschein | 52 | 54 |
+| erzeugte Stapel 200–259 | 53 von 60 | 56 von 60 |
+| erzeugte Stapel 400–459 | 50 von 60 | 52 von 60 |
+| erzeugte Stapel 600–659, vorher ungesehen | 55 von 60 | 56 von 60 |
+| 300 erzeugte Einzelblätter | 300 | 300 |
+
+Nachteil: Auf den 180 erzeugten Stapeln schneidet der Umriss öfter etwas zu weit innen, mehr als 1 mm auf 25 statt 13 Fotos, höchstens 4,7 mm.
+
+Automatik in derselben Nachstellung, dritte Reihe: ruhig gehalten löst sie wie zuvor bei 54 von 54 aus, in Bewegung nie, ohne Blatt bei 3 statt 2. Nach einem Blattwechsel nimmt sie die nächste Seite bei 49 statt 46 auf. Beim echten Scannen löste sie trotzdem manchmal nicht aus; das bildet die Nachstellung nicht ab. Deshalb hält die App jetzt zu jeder Aufnahme fest, was die Automatik davor gesehen hat und woran sie hing. Das Protokoll liegt in `Scan.json` neben den Originalfotos, enthält nur Zeiten, Ecken und Sicherheiten und wird nur gespeichert, wenn „Originale speichern“ eingeschaltet ist.
+
+Grenzen: nur auf dem Mac geprüft. Auf dem iPhone kann der genaue Blick länger dauern. Entwickelt wurde an den echten Fotos selbst; vorher ungesehen war nur die Reihe 600–659.

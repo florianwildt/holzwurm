@@ -18,6 +18,8 @@ struct PrintedLines: Sendable {
         }
     }
 
+    var count: Int { boxes.count }
+
     /// Alle Zeilen, dazu ohne die unterste, ohne die oberste und ohne beide: Liegt ein Blatt darunter fast parallel, gehört eine
     /// dieser Zeilen oft zu ihm.
     func portions(angle: CGFloat, width w: CGFloat, height h: CGFloat) -> [PrintedLines] {
@@ -49,14 +51,14 @@ struct PrintedLines: Sendable {
 
     /// Nur die Zeilen, die zusammen den größten gleich ausgerichteten Text bilden, samt ihrer Richtung. Halb verdeckte Zeilen der
     /// Blätter darunter fallen weg; Vision zieht sie oft ein Stück über die Papierkante.
-    func mainText(width w: CGFloat, height h: CGFloat) -> (lines: PrintedLines, angle: CGFloat)? {
+    func mainText(width w: CGFloat, height h: CGFloat, tolerance: CGFloat = 0.11) -> (lines: PrintedLines, angle: CGFloat)? {
         let lines = boxes.map { box -> (angle: CGFloat, length: CGFloat, box: [CGPoint]) in
             let p = box.map { CGPoint(x: $0.x * w, y: $0.y * h) }
             return (atan2(p[1].y - p[0].y, p[1].x - p[0].x), hypot(p[1].x - p[0].x, p[1].y - p[0].y), box)
         }
         func apart(_ a: CGFloat, _ b: CGFloat) -> CGFloat { abs(atan2(sin(a - b), cos(a - b))) }
         // Kurze Zeilen haben eine zu ungenaue Richtung, sie könnten vom Blatt darunter stammen.
-        let long = lines.filter { $0.length > 0.07 * max(w, h) }, groups = long.map { line in long.filter { apart($0.angle, line.angle) < 0.11 } }
+        let long = lines.filter { $0.length > 0.07 * max(w, h) }, groups = long.map { line in long.filter { apart($0.angle, line.angle) < tolerance } }
         guard let group = groups.max(by: { $0.reduce(0) { $0 + $1.length } < $1.reduce(0) { $0 + $1.length } }), group.count >= 2 else { return nil }
         let x = group.reduce(0) { $0 + $1.length * cos($1.angle) }, y = group.reduce(0) { $0 + $1.length * sin($1.angle) }
         return (PrintedLines(boxes: group.map(\.box)), atan2(y, x))
@@ -127,6 +129,13 @@ extension EdgeBitmap {
                 }
             }
         } }
-        return found.sorted { $0.score > $1.score }.prefix(24).map(\.quad)
+        // Weiß auf Weiß ist die richtige Kante oft die schwächere. Deshalb zählt hier schon, ob die Form zu einem Blatt passt.
+        let shaped = found.sorted { $0.score > $1.score }.prefix(3000).map { (quad: $0.quad, score: CGFloat($0.score) - 2 * PageStack.misfit($0.quad.corners, self)) }
+        var kept: [Quad] = []
+        for entry in shaped.sorted(by: { $0.score > $1.score }) where !kept.contains(where: { $0.distance(to: entry.quad) < 0.012 }) {
+            kept.append(entry.quad)
+            if kept.count == 12 { break }
+        }
+        return kept
     }
 }
