@@ -17,6 +17,9 @@ import UIKit
     var flash = FlashSetting.auto
     @ObservationIgnored var onPhoto: ((Data, CaptureReport?) -> Void)?
     @ObservationIgnored var onQuad: ((Quad?) -> Void)?
+    /// Der genaue Blick läuft: ungefähre Lage, falls bekannt; `isOn` ist falsch, sobald er fertig ist.
+    @ObservationIgnored var onSearch: ((_ isOn: Bool, Quad?) -> Void)?
+    @ObservationIgnored private var searchStart: Double?
     /// Mitte der gezeigten Seite in der Vorschau; nil ohne Rahmen.
     @ObservationIgnored fileprivate(set) var pageCenter: CGPoint?
 
@@ -67,7 +70,7 @@ import UIKit
 
     func stop() {
         wantsToRun = false
-        shutter.reset(); progress = 0; tracker = QuadTracker(); log = CaptureLog(); onQuad?(nil)
+        shutter.reset(); progress = 0; tracker = QuadTracker(); log = CaptureLog(); searchStart = nil; onQuad?(nil); onSearch?(false, nil)
         frames.reset()
         let session = session
         queue.async { if session.isRunning { session.stopRunning() } }
@@ -153,7 +156,9 @@ import UIKit
         // Die Automatik urteilt nach dem unveränderten Fund, der Rahmen zeigt den beruhigten.
         var finding: CornerDetector.Finding?
         if case .found(let found) = result { finding = found }
-        onQuad?(tracker.update(finding.map { $0.fitted ?? $0.quad }))
+        let shown = tracker.update(finding.map { $0.fitted ?? $0.quad })
+        onQuad?(shown)
+        showSearch(result, shown, near: quick?.quad)
         guard !isCapturing else { return }
         // Solange der genaue Blick läuft, wartet die Automatik, statt die Seite für verschwunden zu halten.
         if case .found = result { shutter.update(finding, isFocusing: device?.isAdjustingFocus == true) } else { shutter.wait(quick) }
@@ -161,6 +166,16 @@ import UIKit
         guard capturesAutomatically else { return }
         progress = shutter.progress
         if progress >= 1 { capture(isAutomatic: true) }
+    }
+
+    /// Kurze Prüfungen bleiben unsichtbar, damit nichts aufblitzt; auch ein noch stehender Rahmen geht vor.
+    private func showSearch(_ result: LiveOutline.Result, _ shown: Quad?, near quad: Quad?) {
+        // Gefunden, aber der Rahmen bestätigt noch: Die Winkel bleiben stehen, damit sie gleich einrasten.
+        if case .found(.some) = result, shown == nil, !isCapturing { return }
+        guard case .checking = result, !isCapturing else { searchStart = nil; onSearch?(false, nil); return }
+        let start = searchStart ?? CACurrentMediaTime()
+        searchStart = start
+        if shown == nil, CACurrentMediaTime() - start >= 0.3 { onSearch?(true, quad) }
     }
 }
 
@@ -211,12 +226,14 @@ struct CameraPreview: UIViewRepresentable {
         view.previewLayer.videoGravity = .resizeAspectFill
         view.camera = camera
         camera.onQuad = { [weak view] in view?.show($0) }
+        camera.onSearch = { [weak view] in view?.search($0, near: $1) }
         view.addGestureRecognizer(UITapGestureRecognizer(target: view, action: #selector(PreviewView.tapped)))
         return view
     }
 
     func updateUIView(_ view: PreviewView, context: Context) {
         if camera.state == .running { view.followRotation() }
+        view.setConfirming(isConfirming)
         view.fill(camera.capturesAutomatically && !isConfirming ? camera.progress : 1, isStrong: camera.capturesAutomatically || isConfirming)
     }
 
@@ -224,7 +241,8 @@ struct CameraPreview: UIViewRepresentable {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
         weak var camera: Camera?
-        private let frameLayer = CALayer(), outline = CAShapeLayer(), progressLine = CAShapeLayer()
+        private let frameLayer = CALayer(), outline = CAShapeLayer(), progressLine = CAShapeLayer(), searchCorners = SearchCorners(color: UIColor.accent.cgColor)
+        private var isConfirming = false
         private var coordinator: AVCaptureDevice.RotationCoordinator?
         private var observations: [NSKeyValueObservation] = []
 
@@ -240,6 +258,7 @@ struct CameraPreview: UIViewRepresentable {
             frameLayer.opacity = 0
             frameLayer.addSublayer(outline); frameLayer.addSublayer(progressLine)
             layer.addSublayer(frameLayer)
+            layer.addSublayer(searchCorners)
         }
         required init?(coder: NSCoder) { fatalError() }
 
@@ -272,6 +291,17 @@ struct CameraPreview: UIViewRepresentable {
             CATransaction.commit()
         }
 
+        func setConfirming(_ value: Bool) {
+            isConfirming = value
+            if value { searchCorners.stop() }
+        }
+
+        /// Eckwinkel statt Rahmen, solange das Blatt noch nicht sicher gefunden ist.
+        func search(_ isOn: Bool, near quad: Quad?) {
+            guard isOn, !isConfirming else { searchCorners.stop(); return }
+            searchCorners.search(around: quad.map { $0.corners.map { previewLayer.layerPointConverted(fromCaptureDevicePoint: $0) } }, breathes: !UIAccessibility.isReduceMotionEnabled)
+        }
+
         func show(_ quad: Quad?) {
             // Kommt und geht weich; die Deckkraft blendet Core Animation von selbst über.
             guard let quad else { frameLayer.opacity = 0; camera?.pageCenter = nil; return }
@@ -280,6 +310,7 @@ struct CameraPreview: UIViewRepresentable {
             camera?.pageCenter = Quad(corners: points).center
             path.addLines(between: points)
             path.closeSubpath()
+            searchCorners.lock(onto: points)
             guard frameLayer.opacity > 0 else {
                 for line in [outline, progressLine] { line.removeAnimation(forKey: "path"); line.path = path }
                 frameLayer.opacity = 1
