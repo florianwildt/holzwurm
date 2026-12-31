@@ -135,7 +135,7 @@ enum DocumentReader {
         var details = DocumentDetails()
         (details.type, details.typeIsSure) = type(lines)
         (details.issuer, details.issuerIsSure, details.companies) = issuer(lines, known: known)
-        details.date = date(lines, region: region)
+        details.date = date(lines, type: details.type, region: region)
         return details
     }
 
@@ -450,10 +450,42 @@ enum DocumentReader {
         return term.range(of: "[.,;|·]\\s.*(?:" + label + ")", options: .regularExpression) == nil
     }
 
+    /// Wörter, die ein Datum im Satz anbinden: „Ihre Bestellung vom …“, „votre commande du …“.
+    private static let connector = #"\b(?:vom|am|ab|seit|of|on|dated|from|since|starting|du|del|de|dal|van|z dnia|ze dne|zo dna|zo dňa|din)\s*:?\s*$"#
+    /// Wendungen, die auch mit einem solchen Wort den Beleg selbst oder den Tag des Einkaufs meinen.
+    private static let ownDate = #"dat(?:um|e|a|o|ed)\b|dátum|\bas of\s*$|ausgestellt|erstellt|gedruckt|gebucht|unterzeichnet|unterschrieben|geschlossen|issued|printed|created|signed|\bmade\b|entered into|emis|émis|établi|imprim|beleg|dokument|document|zahl|liefer|leistung|einkauf|besuch|\bkauf|\bpa(?:id|yment)|deliver|shipped|purchase|visit|\bpay|livr|pag[ao]|entreg|consegn|betaal|gelever"#
+    /// Ohne Bindewort: „Order placed …“, „Opening balance …“, „Nächster Termin: …“.
+    private static let otherEvent = #"\border placed\b|\bopening balance\b|\b(?:alter saldo|anfangssaldo)\b|\btermin\b|\bappointment\b"#
+
+    /// Erwähnt der Text vor einem Datum nur etwas anderes als diesen Beleg? „Rechnung Nr. 12 vom …“ meint auf einer Rechnung den Beleg, auf einer Mahnung nicht.
+    private static func isMention(_ caption: String, type: DocumentType?, foreign: String?) -> Bool {
+        guard let link = caption.range(of: connector, options: .regularExpression) else { return false }
+        let text = String(caption[..<link.lowerBound]).trimmingCharacters(in: .whitespaces)
+        // „Kiel, am …“ und Daten am Zeilenanfang gehören zum Beleg.
+        guard text.contains(where: \.isLetter), !text.hasSuffix(",") else { return false }
+        // Es zählt die letztgenannte Belegart, bei gleichem Ende die längste: „Gutschrift zu Rechnung 12 vom …“, „Stornorechnung vom …“.
+        let plain = ForeignWords.folded(text)
+        var last: (type: DocumentType, end: Int, length: Int)?
+        for kind in DocumentType.allCases where kind != .letter {
+            func note(_ range: Range<String.Index>?, in text: String) {
+                guard let range else { return }
+                let end = text.distance(from: text.startIndex, to: range.upperBound), length = text.distance(from: range.lowerBound, to: range.upperBound)
+                if last == nil || (end, length) > (last!.end, last!.length) { last = (kind, end, length) }
+            }
+            for word in kind.germanKeywords where word.1 >= 1.5 { note(text.range(of: word.0, options: .backwards), in: text) }
+            for word in kind.englishKeywords where word.1 >= 1.5 { note(wholeWord(word.0, in: text), in: text) }
+            if foreign != nil { for word in ForeignWords.keywords[kind] ?? [] { note(ForeignWords.range(of: word.0, in: plain), in: plain) } }
+        }
+        // „zu Rechnung 12 vom …“ verweist immer auf einen anderen Beleg.
+        let sameKind: Set<DocumentType?> = [.invoice, .receipt]
+        if let last, type != nil && last.type != type && !(sameKind.contains(type) && sameKind.contains(last.type)) || text.range(of: #"^(?:zu|zur|bezug|betrifft|refers? to|reference|ref|original)\b"#, options: .regularExpression) != nil { return true }
+        return last == nil && caption.range(of: ownDate, options: .regularExpression) == nil
+    }
+
     /// „unsere Rechnung vom …“, „our invoice dated …“: Datum eines anderen Belegs.
     private static let reference = #"\b(?:unsere?|ihre?|our|your|original)\b.*\b(?:vom|dated|of|from)\s*$"#
 
-    private static func date(_ lines: [TextLine], region: Locale.Region?) -> Date? {
+    private static func date(_ lines: [TextLine], type: DocumentType?, region: Locale.Region?) -> Date? {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .current
         let latest = Date.now.addingTimeInterval(86_400 * 2), heights = lines.map(\.box.height).sorted(), monthFirst = isMonthFirst(lines, region: region), foreign = ForeignWords.language(of: lines)
         func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
@@ -463,14 +495,19 @@ enum DocumentReader {
             let own = foreign == nil ? line.text.lowercased() : ForeignWords.folded(line.text), all = dates(in: own, calendar, monthFirst: monthFirst, foreign: foreign).map { (date: Date?.some($0.date), range: $0.range) } + (TextReader.garbledPart(of: own).map { [(date: nil, range: $0)] } ?? [])
             guard !all.isEmpty else { continue }
             let context = (index > 0 ? lines[index - 1].text.lowercased() + " " : "") + own, label = label(of: line, in: lines) ?? ""
-            var lastCaption = label
+            // Bricht ein Satz vor dem Datum um, steht seine Beschriftung am Ende der Zeile darüber.
+            let above = index > 0 && abs(lines[index - 1].box.minX - line.box.minX) < 0.05 && (0..<line.box.height * 1.5).contains(line.box.minY - lines[index - 1].box.maxY) ? lines[index - 1].text.lowercased() : ""
+            var lastCaption = above.range(of: connector, options: .regularExpression) != nil ? above : label
             for (found, range) in all.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where found.map({ $0 <= latest && calendar.component(.year, from: $0) >= 1990 }) ?? true {
                 // Bei mehreren Daten in einer Zeile gilt der Text zwischen dem vorigen und diesem Datum.
                 let start = all.map(\.range.upperBound).filter { $0 <= range.lowerBound }.max() ?? own.startIndex
                 let before = String(own[start..<range.lowerBound]), caption = before.contains(where: \.isLetter) ? before : label
                 // Beim zweiten Datum einer Spanne gilt die Beschriftung des ersten weiter.
                 if before.contains(where: \.isLetter) { lastCaption = before }
-                if isDeadline(lastCaption, foreign: foreign) { continue }
+                if isDeadline(lastCaption, foreign: foreign) || has(before, otherEvent) { continue }
+                // Eine große Überschrift „Rechnung Nr. 12 vom …“ meint den Beleg selbst, auch wenn seine Art nicht sicher ist.
+                let isTitle = line.box.height > heights[heights.count / 2] * 1.1 && has(ForeignWords.folded(before), ForeignWords.titleBeforeDate)
+                if !isTitle, isMention(lastCaption, type: type, foreign: foreign) { continue }
                 if found == nil, !has(caption, #"datum\b|\bdate\b"#), foreign == nil || !ForeignWords.contains(ForeignWords.folded(caption), ForeignWords.dateLabel) { continue }
                 var score = 0
                 if own.contains("datum") || has(own, #"\bdate\b"#) { score += 3 } else if has(context + " " + label, #"datum|\bdate\b"#) { score += 1 }
@@ -478,7 +515,7 @@ enum DocumentReader {
                 if otherDate.contains(where: { own.contains($0) || caption.contains($0) }) || has(caption, otherEnglishDate) { score -= 4 }
                 if has(before, reference) { score -= 2 }
                 // Nur als Überschrift: Mahnungen führen fremde Rechnungen im Text mit Nummer und Datum auf.
-                if line.box.height > heights[heights.count / 2] * 1.1, has(ForeignWords.folded(before), ForeignWords.titleBeforeDate) { score += 4 }
+                if isTitle { score += 4 }
                 if foreign != nil {
                     let caption = ForeignWords.folded(caption), near = ForeignWords.folded(context + " " + label)
                     if ForeignWords.contains(caption, ForeignWords.dateLabel) { score += 3 } else if ForeignWords.contains(near, ForeignWords.dateLabel) { score += 1 }
