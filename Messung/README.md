@@ -91,14 +91,42 @@ In allen neun Fällen hatten die festen Regeln der App den richtigen Namen gefun
 
 Messung und Nachprüfung hat Claude (Opus 5.6) durchgeführt, keine unabhängige Stelle.
 
+## Zweiter Stand: Kern-Commit `811fef1`
+
+31. Dezember 2026, derselbe Mac, derselbe Bildgenerator, dieselben Kriterien. Alle Zahlen oben gelten weiter für `3f22633`.
+
+Geändert wurde nach den neun Fehlern oben: Kassenwörter, Bonnummern und Artikelzeilen aus der Antwort des Sprachmodells ersetzen kein Unternehmen mehr, Rechtsformen werden auch mit verwechseltem l, I und 1 erkannt („S.r.I.“), und die Sprache wird Zeile für Zeile bestimmt. Die Eckenerkennung blieb unverändert.
+
+| | Bilder 1000–1299, `3f22633` | Bilder 1000–1299, `811fef1` | Neue Bilder 9000–9299, `811fef1` |
+|---|---|---|---|
+| Ecken, unversehrte Blätter | 270 von 270 | 270 von 270 | 269 von 270 |
+| Ecken, umgeknickte Papierecke | 30 von 30 | 30 von 30 | 30 von 30 |
+| Dokumenttyp | 300 von 300 | 300 von 300 | 300 von 300 |
+| Belegdatum | 300 von 300 | 300 von 300 | 300 von 300 |
+| Unternehmen | 291 von 300 | 300 von 300 | 299 von 300 |
+| Alle drei Angaben ohne Sprachmodell | 297 von 300 | 300 von 300 | 299 von 300 |
+
+Apple Vision fand auf den unversehrten neuen Blättern 261 von 270 Mal alle Ecken.
+
+**Die 300 von 300 sind kein unabhängiger Beweis.** Die Fehler dieser Bilder waren vor der Änderung bekannt. Aussagekräftiger ist die neue Reihe, die vorher nicht benutzt wurde. Auch sie stammt aus demselben Generator, mit denselben erfundenen Unternehmen und Texten; nur Zusammenstellung, Daten, Lage und Licht sind neu. Bei Bildern dieser Art liegt die wahre Quote beim Unternehmen danach mit 95 % Sicherheit zwischen 98,1 und 99,9 %.
+
+Die beiden Fehler der neuen Reihe:
+
+- **9098:** Eine Ecke lag 3,1 % der Bilddiagonale daneben (dunkler Untergrund mit Schatten). Typ, Unternehmen und Datum stimmten.
+- **9142:** Die Texterkennung las „Pfefferkom“ statt „Pfefferkorn“.
+
+Entwickelt wurde mit den Bildern 3000 bis 3099 (Unternehmen vorher 98, nachher 100 von 100) und den gelesenen Texten der Bilder 4000 bis 4399. Jede gezählte Reihe lief mit diesem Stand einmal. Keine Texterkennung blieb leer. Die Ecken der Bilder 1000 bis 1299 stimmen mit der ersten Messung Punkt für Punkt überein. Die Eckabstände wurden aus den Rohdaten mit einem zweiten Programm nachgerechnet; die neuen Bilder wurden nicht einzeln angesehen.
+
+Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-811fef1.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-811fef1.jsonl)
+
 ## Wiederholen
 
 ```bash
 ./messen.sh
 ```
 
-Der Lauf dauert auf dem genannten Mac rund zwei Minuten. `./messen.sh 300 1000 bilder` legt zusätzlich verkleinerte Testbilder ab. Mit Apple Intelligence können einzelne Unternehmensnamen von Lauf zu Lauf abweichen.
+Der Lauf dauert auf dem genannten Mac rund zwei Minuten. Die Rohdaten landen in `Ergebnisse/` mit dem Kern-Commit im Dateinamen, ältere bleiben erhalten. `./messen.sh 300 1000 bilder` legt zusätzlich verkleinerte Testbilder ab. Mit Apple Intelligence können einzelne Unternehmensnamen von Lauf zu Lauf abweichen.
 
 - [Messung.swift](Messung.swift): Bildgenerator, Ablauf und Kriterien
 - [auswerten.py](auswerten.py): Zusammenfassung mit Vertrauensbereichen nach Wilson
-- [Ergebnisse/bilder-1000-300.jsonl](Ergebnisse/bilder-1000-300.jsonl): Rohdaten, eine Zeile je Bild
+- [Ergebnisse/bilder-1000-300.jsonl](Ergebnisse/bilder-1000-300.jsonl): Rohdaten der ersten Messung, eine Zeile je Bild
