@@ -30,10 +30,10 @@ enum TextReader {
         for part in parts(of: image) {
             guard let piece = part == .full ? image : image.cropping(to: CGRect(x: part.minX * CGFloat(image.width), y: part.minY * CGFloat(image.height), width: part.width * CGFloat(image.width), height: part.height * CGFloat(image.height)).integral) else { continue }
             guard let found = try? await ImageRequestHandler(piece).perform(request) else { isComplete = false; continue }
+            func placed(_ local: CGRect) -> CGRect { CGRect(x: part.minX + local.minX * part.width, y: part.minY + (1 - local.maxY) * part.height, width: local.width * part.width, height: local.height * part.height) }
             for observation in found {
                 guard let candidate = observation.topCandidates(1).first else { continue }
                 let local = observation.boundingBox.cgRect
-                func placed(_ local: CGRect) -> CGRect { CGRect(x: part.minX + local.minX * part.width, y: part.minY + (1 - local.maxY) * part.height, width: local.width * part.width, height: local.height * part.height) }
                 let box = placed(local)
                 // In der Überlappung zählt jede Zeile einmal, und zwar aus dem Abschnitt, in dem sie weiter innen liegt.
                 guard part.owns(box) else { continue }
@@ -44,6 +44,11 @@ enum TextReader {
                 // Die Ecken folgen der Leserichtung und verraten so, wie herum die Zeile steht.
                 let angle = atan2((observation.topRight.y - observation.topLeft.y) * CGFloat(piece.height), (observation.topRight.x - observation.topLeft.x) * CGFloat(piece.width))
                 votes[((Int((angle / (.pi / 2)).rounded()) % 4) + 4) % 4] += candidate.string.filter(\.isLetter).count
+            }
+            for (text, confidence, local) in await skipped(in: piece, besides: found.map(\.boundingBox.cgRect), request) {
+                let line = TextLine(text: text, box: placed(local), confidence: confidence)
+                guard part.owns(line.box) else { continue }
+                lines.insert(line, at: lines.firstIndex { $0.box.minY > line.box.midY } ?? lines.endIndex)
             }
         }
         let best = votes.indices.max { votes[$0] < votes[$1] } ?? 0, total = votes.reduce(0, +)
@@ -68,6 +73,32 @@ enum TextReader {
         guard let cut = text.firstMatch(of: #/\d[\u{00C0}-\u{017F}]/#), let crop = piece.cropping(to: area) else { return nil }
         let intact = text[..<cut.range.lowerBound], found = (try? await ImageRequestHandler(crop).perform(request)) ?? []
         return found.compactMap { $0.topCandidates(1).first?.string }.first { $0.hasPrefix(intact) && !isGarbled($0) }
+    }
+
+    /// Vision lässt selten eine gut lesbare Zeile ganz aus. Die schnelle Suche nach Schriftstellen findet sie, der enge Ausschnitt wird dann gelesen.
+    private static func skipped(in piece: CGImage, besides known: [CGRect], _ request: RecognizeTextRequest) async -> [(text: String, confidence: Float, box: CGRect)] {
+        let width = CGFloat(piece.width), height = CGFloat(piece.height)
+        guard !known.isEmpty, let places = try? await ImageRequestHandler(piece).perform(DetectTextRectanglesRequest()) else { return [] }
+        func isKnown(_ box: CGRect) -> Bool { known.contains { let shared = $0.intersection(box); return !shared.isNull && shared.width * shared.height > box.width * box.height * 0.2 } }
+        // Nur waagerechte Zeilen: Quer liegende Seiten werden nach dem Drehen noch einmal gelesen.
+        let missing = places.map(\.boundingBox.cgRect).filter { $0.width * width > $0.height * height * 2.5 && !isKnown($0) }
+        // Viele solche Stellen sind Muster oder Fotos, keine ausgelassenen Zeilen.
+        guard missing.count <= 8 else { return [] }
+        var result: [(text: String, confidence: Float, box: CGRect)] = []
+        for place in missing {
+            let rim = place.height * height
+            let area = CGRect(x: place.minX * width, y: (1 - place.maxY) * height, width: place.width * width, height: rim).insetBy(dx: -rim, dy: -rim).integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+            guard let crop = piece.cropping(to: area), let found = try? await ImageRequestHandler(crop).perform(request) else { continue }
+            for observation in found {
+                guard let candidate = observation.topCandidates(1).first, candidate.confidence >= 0.4, !isGarbled(candidate.string) else { continue }
+                let local = observation.boundingBox.cgRect
+                let box = CGRect(x: (area.minX + local.minX * area.width) / width, y: 1 - (area.minY + (1 - local.minY) * area.height) / height, width: local.width * area.width / width, height: local.height * area.height / height)
+                // Der Rand des Ausschnitts zeigt Teile der Nachbarzeilen; sie sind schon gelesen.
+                guard box.intersects(place), !isKnown(box), !result.contains(where: { $0.box.intersects(box) }) else { continue }
+                result.append((candidate.string, candidate.confidence, box))
+            }
+        }
+        return result
     }
 
     /// Vision verkleinert sehr lange Seiten so stark, dass Schrift verloren geht. Lange Bons werden deshalb in Abschnitten gelesen,

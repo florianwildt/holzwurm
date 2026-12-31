@@ -438,6 +438,18 @@ enum DocumentReader {
     private static let issueDate = #"rechnungsdatum|belegdatum|lieferscheindatum|\b(?:invoice|bill|billing|receipt|statement|quote|quotation|estimate|credit note) date\b|\bdate of (?:invoice|issue)\b|\bissued?(?: date| on)?\b|\btax point\b"#
     private static let otherDate = ["fällig", "zahlbar", "bis zum", "geburt", "lieferdatum", "leistungsdatum", "gültig", "bezahlt", "zeitraum"]
     private static let otherEnglishDate = #"\b(?:due|payable|pay by|paid|payment received|valid|expir(?:es|y|ation)|birth|dob|deliver(?:y|ed)|ship(?:ped|ping|s)?|service date|date of (?:service|supply)|period|from|until|through)\b"#
+    /// Fristen sind nie das Belegdatum, auch wenn kein anderes Datum gelesen wurde.
+    private static let deadline = #"fällig|zahlbar|zahlungsziel|gültig|geburt|\bgeb\.|liefertermin|lieferfrist|voraussichtlich|\bbis(?: zum| spätestens)?\s*:?\s*$|\b(?:due|payable|pay by|valid|expir(?:es|y|ation)|birth|dob)\b|\b(?:expected|estimated|scheduled)\b.*\bdeliver|\bdeliver(?:y|ed)? (?:expected|by)\b|\b(?:until|through|before)\s*:?\s*$"#
+
+    /// Nennt die Beschriftung eines Datums nur eine Frist? „Zahlbar sofort. Datum: …“ nennt auch das Belegdatum.
+    private static func isDeadline(_ caption: String, foreign: String?) -> Bool {
+        let plain = ForeignWords.folded(caption)
+        guard caption.range(of: issueDate, options: .regularExpression) == nil, foreign == nil || !ForeignWords.contains(plain, ForeignWords.issueDate) else { return false }
+        guard let term = caption.range(of: deadline, options: .regularExpression).map({ caption[$0.upperBound...] }) ?? (foreign == nil ? nil : plain.range(of: ForeignWords.deadline, options: .regularExpression).map { plain[$0.upperBound...] }) else { return false }
+        let label = foreign == nil ? #"\b(?:datum|date|(?:rechnung|beleg) vom)\b"# : ForeignWords.dateLabel
+        return term.range(of: "[.,;|·]\\s.*(?:" + label + ")", options: .regularExpression) == nil
+    }
+
     /// „unsere Rechnung vom …“, „our invoice dated …“: Datum eines anderen Belegs.
     private static let reference = #"\b(?:unsere?|ihre?|our|your|original)\b.*\b(?:vom|dated|of|from)\s*$"#
 
@@ -450,10 +462,14 @@ enum DocumentReader {
             let own = foreign == nil ? line.text.lowercased() : ForeignWords.folded(line.text), all = dates(in: own, calendar, monthFirst: monthFirst, foreign: foreign)
             guard !all.isEmpty else { continue }
             let context = (index > 0 ? lines[index - 1].text.lowercased() + " " : "") + own, label = label(of: line, in: lines) ?? ""
-            for (found, range) in all where found <= latest && calendar.component(.year, from: found) >= 1990 {
+            var lastCaption = label
+            for (found, range) in all.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where found <= latest && calendar.component(.year, from: found) >= 1990 {
                 // Bei mehreren Daten in einer Zeile gilt der Text zwischen dem vorigen und diesem Datum.
                 let start = all.map(\.range.upperBound).filter { $0 <= range.lowerBound }.max() ?? own.startIndex
                 let before = String(own[start..<range.lowerBound]), caption = before.contains(where: \.isLetter) ? before : label
+                // Beim zweiten Datum einer Spanne gilt die Beschriftung des ersten weiter.
+                if before.contains(where: \.isLetter) { lastCaption = before }
+                if isDeadline(lastCaption, foreign: foreign) { continue }
                 var score = 0
                 if own.contains("datum") || has(own, #"\bdate\b"#) { score += 3 } else if has(context + " " + label, #"datum|\bdate\b"#) { score += 1 }
                 if has(context, issueDate) || has(label, issueDate) { score += 3 }
