@@ -2,19 +2,29 @@ import CoreGraphics
 import Foundation
 
 /// Liegt eine Seite auf weiteren hellen Blättern, zeigt die Maske den Umriss des ganzen Stapels. Gesucht wird dann das oberste Blatt:
-/// Drei seiner Ecken liegen auf dem Umriss, die vierte dort, wo sich zwei schwache Kanten im Inneren treffen.
+/// Entweder liegen drei seiner Ecken auf dem Umriss und die vierte dort, wo sich zwei schwache Kanten im Inneren treffen,
+/// oder seine Kanten umschließen den Text.
 enum PageStack {
     /// Nil, wenn der bisherige Umriss schon ein rechtwinkliges Blatt sein kann oder sich kein oberstes Blatt sicher abhebt.
-    static func topSheet(_ masks: [PageMask], in edges: EdgeBitmap, insteadOf quad: Quad) -> Quad? {
+    static func topSheet(_ masks: [PageMask], in edges: EdgeBitmap, lines: PrintedLines, insteadOf quad: Quad) -> Quad? {
         guard isDoubtful(quad, in: edges) else { return nil }
-        let best = masks.flatMap { sheets($0, edges) }.max { $0.quality < $1.quality }
-        guard let best, best.quality > 1.45, misfit(best.quad.corners, edges) < 0.08, PageOutline.step(best.quad) < 0.04, best.quad.area > quad.area * 0.5 else { return nil }
-        return best.quad
+        let w = CGFloat(edges.width), h = CGFloat(edges.height), text = lines.mainText(width: w, height: h)
+        let around = text.map { text in
+            text.lines.portions(angle: text.angle, width: w, height: h).flatMap { edges.sheets(around: $0.points(width: w, height: h), angle: text.angle).prefix(10) }
+        } ?? []
+        let found = masks.flatMap { mask in sheets(mask, edges) + around.compactMap { settled($0, mask, edges) } }
+        return found.filter { entry in
+            entry.quality > 1.45 && misfit(entry.quad.corners, edges) < 0.08 && PageOutline.step(entry.quad) < 0.04 && entry.quad.area > quad.area * 0.5 && text?.lines.areCut(by: entry.quad, width: w, height: h) != true
+        }.max { $0.quality < $1.quality }?.quad
     }
 
     /// Kein Blatt hat im Raum so schiefe Winkel oder so steile Absätze im Rand; dann stammen die Ecken oft von verschiedenen Blättern.
     static func isDoubtful(_ quad: Quad, in edges: EdgeBitmap) -> Bool {
-        PageOutline.step(quad) > 0.04 || abs(Projection(quad.corners).skew(width: CGFloat(edges.width), height: CGFloat(edges.height))) > 0.06
+        let w = CGFloat(edges.width), h = CGFloat(edges.height), projection = Projection(quad.corners)
+        if PageOutline.step(quad) > 0.04 || abs(projection.skew(width: w, height: h)) > 0.06 { return true }
+        // Fast A4, aber etwas zu lang oder zu breit: Darunter kann der Rand eines zweiten Blatts hervorschauen.
+        let steepness = projection.steepness(width: w, height: h), shape = abs(max(steepness, 1 / steepness) / 2.0.squareRoot() - 1)
+        return shape > 0.03 && shape < 0.15
     }
 
     /// Abweichung von einem rechtwinkligen Blatt im A4-Verhältnis; kleine Fehler durch gewelltes Papier zählen nicht.
@@ -58,17 +68,20 @@ enum PageStack {
             guard quad.isConvex, quad.area > 0.03 else { continue }
             found.append((quad, best.score + (share(ahead[i][step(a, b)], first) + share(ahead[middle][step(b, d)], second)) / 2))
         } } }
-        return found.sorted { $0.score > $1.score }.prefix(16).compactMap { entry in
-            // Neben der schwachen Kante liegt oft Schrift; je nach Suchbreite trifft ein anderer Anlauf besser.
-            [0.02, 0.012, 0.006].flatMap { reach -> [Quad] in
-                guard let first = edges.fitted(entry.quad, reach: reach)?.quad else { return [] }
-                return [first, edges.fitted(first, reach: 0.006)?.quad].compactMap { $0 }
-            }.map { quad in
-                let sides = edges.clarity(quad), outside = quad.corners.map { mask.distance(to: $0) }.max() ?? 0
-                // Eine Ecke neben dem Papier gehört zu keinem Blatt.
-                return (quad, sides.min()! + sides.reduce(0, +) / 4 - 2 * misfit(quad.corners, edges) - 10 * max(outside - 0.008, 0))
-            }.max { $0.1 < $1.1 }
-        }
+        return found.sorted { $0.score > $1.score }.prefix(16).compactMap { settled($0.quad, mask, edges) }
+    }
+
+    /// Legt das Viereck auf die Kanten und bewertet, wie deutlich und wie blattförmig es ist.
+    private static func settled(_ quad: Quad, _ mask: PageMask, _ edges: EdgeBitmap) -> (quad: Quad, quality: CGFloat)? {
+        // Neben der schwachen Kante liegt oft Schrift; je nach Suchbreite trifft ein anderer Anlauf besser.
+        [0.02, 0.012, 0.006].flatMap { reach -> [Quad] in
+            guard let first = edges.fitted(quad, reach: reach)?.quad else { return [] }
+            return [first, edges.fitted(first, reach: 0.006)?.quad].compactMap { $0 }
+        }.map { quad in
+            let sides = edges.clarity(quad), outside = quad.corners.map { mask.distance(to: $0) }.max() ?? 0
+            // Eine Ecke neben dem Papier gehört zu keinem Blatt.
+            return (quad, sides.min()! + sides.reduce(0, +) / 4 - 2 * misfit(quad.corners, edges) - 10 * max(outside - 0.008, 0))
+        }.max { $0.1 < $1.1 }
     }
 
     /// Alle nach außen zeigenden Ecken des Umrisses, auch die kleinen, mit denen ein Blatt nur knapp über das andere ragt.

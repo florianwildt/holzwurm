@@ -239,3 +239,19 @@ Der Lauf dauert auf dem genannten Mac rund zwei Minuten. Die Rohdaten landen in 
 - [Messung.swift](Messung.swift): Bildgenerator, Ablauf und Kriterien
 - [auswerten.py](auswerten.py): Zusammenfassung mit Vertrauensbereichen nach Wilson
 - [Ergebnisse/bilder-1000-300.jsonl](Ergebnisse/bilder-1000-300.jsonl): Rohdaten der ersten Messung, eine Zeile je Bild
+
+## Papierstapel (31. Dezember 2026)
+
+Anlass war Blatt 5 im [Vergleich mit echtem Papier](Vergleich.md): Holzwurm nahm den Brief unter dem Beleg. Die Suche nach dem obersten Blatt geht jetzt zusätzlich von den Textzeilen aus und verwirft Umrisse, die durch den Text laufen.
+
+Gemessen an erzeugten Fotos, auf denen unter dem obersten Blatt ein bis drei weitere hervorschauen. Richtig heißt: keine Ecke liegt mehr als 1,5 % der Fotodiagonale daneben. „Angeschnitten“ heißt: mehr als 3 % des Blatts fehlen an einer Seite.
+
+| Reihe | Ecken richtig vorher | nachher | Angeschnitten vorher | nachher |
+|---|---|---|---|---|
+| 0–29, damit entwickelt | 20 von 30 | 28 von 30 | 5 | 0 |
+| 200–259, vorher ungesehen | 31 von 60 | 53 von 60 | 16 | 3 |
+| 400–459, vorher ungesehen | 36 von 60 | 50 von 60 | 11 | 5 |
+
+Auf 500 Fotos einzelner Blätter (1000–1299, 9000–9099, 70000–70099) blieb jede Bewertung gleich, alle Ecken stimmen weiterhin. Von den zehn Originalfotos änderte sich nur Blatt 5. Das Blatt liegt jetzt richtig, zählt aber nicht als Beleg, weil die Lösung daran entwickelt wurde.
+
+Auf Stapeln dauert die Suche etwa eine halbe Sekunde länger, bei einzelnen Blättern gleich lang. Verglichen wurde auf dem Mac mit `4444b8f`. Wiederholen: `./stapel.sh 60 200`.

@@ -62,7 +62,7 @@ func plan(_ i: Int) -> (String, DocumentType) {
   if i < 76 { let k = i - 40; return (k >= 24 ? foreign[k-24] : (k % 6 == 5 ? "en" : "de"), .invoice) }
   let k = i - 76; return (k >= 12 ? foreign[(k-12)] : (k % 6 == 5 ? "en" : "de"), .receipt)
 }
-func make(_ i: Int) -> Doc {
+func make(_ i: Int, stacked: Bool = false) -> Doc {
   var r = RNG(s: 20261231 &+ UInt64(i) &* 7919)
   let (lang, type) = plan(i % 100), c = companies[lang]!.randomElement(using: &r)!, t = texts[lang]![type]!
   func day() -> DateComponents { DateComponents(year: Int.random(in: 2024...2026, using: &r), month: Int.random(in: 1...12, using: &r), day: Int.random(in: 1...28, using: &r)) }
@@ -118,6 +118,17 @@ func make(_ i: Int) -> Doc {
   var bg: CIImage
   switch kind { case 0: bg = grain(solid(0.45,0.31,0.2), 60, 3, 0.12); case 1: bg = grain(solid(0.55,0.56,0.58), 2, 2, 0.05); case 2: bg = grain(solid(0.13,0.13,0.15), 3, 3, 0.04); case 3: bg = grain(solid(0.8,0.79,0.76), 40, 3, 0.05); case 4: bg = grain(solid(0.9,0.9,0.9), 3, 3, 0.03)
   default: let s = CIFilter.checkerboardGenerator(); s.color0 = CIColor(red: 0.75, green: 0.2, blue: 0.2); s.color1 = CIColor(red: 0.92, green: 0.9, blue: 0.88); s.width = 170; bg = s.outputImage!.cropped(to: frame) }
+  // Stapel: ein bis drei weitere Blätter schauen unter dem obersten hervor, mit schmalem Schatten an ihren Kanten.
+  func shade(_ p: CIImage) -> CIImage { p.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x:0,y:0,z:0,w:0),"inputGVector": CIVector(x:0,y:0,z:0,w:0),"inputBVector": CIVector(x:0,y:0,z:0,w:0),"inputAVector": CIVector(x:0,y:0,z:0,w:0.35)]).transformed(by: CGAffineTransform(translationX: 5, y: -7)).applyingGaussianBlur(sigma: 7) }
+  var s = RNG(s: 777 &+ UInt64(i) &* 104729)
+  if stacked { for _ in 0..<(1 + i % 3) {
+    let turn = Double.random(in: -0.35...0.35, using: &s), mx = Double.random(in: -0.12...0.12, using: &s), my = Double.random(in: -0.12...0.12, using: &s), bright = CGFloat.random(in: 0.93...1.02, using: &s)
+    let flat = [(-w3/2,-0.5),(w3/2,-0.5),(w3/2,0.5),(-w3/2,0.5)].map { (x, y) in CGPoint(x: x * cos(turn) - y * sin(turn) + mx, y: x * sin(turn) + y * cos(turn) + my) }
+    let plane = Projection(q), u = CIFilter.perspectiveTransform(), c = flat.map { P(plane.image(CGPoint(x: $0.x / w3 + 0.5, y: $0.y + 0.5))) }
+    u.inputImage = CIImage(cgImage: ctx.makeImage()!); u.topLeft = c[0]; u.topRight = c[1]; u.bottomRight = c[2]; u.bottomLeft = c[3]
+    let under = u.outputImage!.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x:bright,y:0,z:0,w:0),"inputGVector": CIVector(x:0,y:bright,z:0,w:0),"inputBVector": CIVector(x:0,y:0,z:bright,w:0)])
+    bg = under.composited(over: shade(u.outputImage!).composited(over: bg)).cropped(to: frame)
+  } }
   let sheet = CIFilter.perspectiveTransform(); sheet.inputImage = CIImage(cgImage: ctx.makeImage()!); sheet.topLeft = P(q[0]); sheet.topRight = P(q[1]); sheet.bottomRight = P(q[2]); sheet.bottomLeft = P(q[3])
   let paper = sheet.outputImage!
   let edge = paper.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x:0,y:0,z:0,w:0),"inputGVector": CIVector(x:0,y:0,z:0,w:0),"inputBVector": CIVector(x:0,y:0,z:0,w:0),"inputAVector": CIVector(x:0,y:0,z:0,w:0.35)]).applyingGaussianBlur(sigma: 14).transformed(by: CGAffineTransform(translationX: 10, y: -12))
@@ -140,6 +151,13 @@ func plain(_ s: String) -> String { ForeignWords.folded(s).filter { $0.isLetter 
 #if !VERGLEICH // Vergleich.swift nutzt nur den Bildgenerator
 @main struct Bench { static func main() async {
   let a = CommandLine.arguments, shard = Int(a[1])!, of = Int(a[2])!, first = Int(a[3])!, count = Int(a[4])!, out = a[5]
+  if out == "stapel" { // nur die Ecken: Bildnummer, Eckfehler, abgeschnittener Anteil des Blatts, Sekunden
+    for i in stride(from: first + shard, to: first + count, by: of) {
+      let d = make(i, stacked: true), t = Date(), quad = await CornerDetector.thorough(d.photo), time = Date().timeIntervalSince(t)
+      var lost: CGFloat = quad == nil ? 1 : 0
+      if let quad { let plane = Projection(quad.corners); for c in d.truth { let p = plane.page(c); lost = max(lost, -p.x, p.x - 1, -p.y, p.y - 1) } }
+      print(i, String(format: "%.4f %.4f %.2f", error(quad?.corners, d.truth), lost, time)) }
+    return }
   for i in stride(from: first + shard, to: first + count, by: of) {
     let d = make(i)
     if a.count > 6 { try? ImageTools.jpeg(ImageTools.scaled(d.photo, maxDimension: 900), quality: 0.7)!.write(to: URL(fileURLWithPath: out + "/bild_\(i).jpg")) }

@@ -43,7 +43,7 @@ enum CornerDetector {
     private static func topSheet(_ quad: Quad, in base: CGImage) async -> Quad? {
         guard let edges = EdgeBitmap(base), PageStack.isDoubtful(quad, in: edges) else { return nil }
         let handler = ImageRequestHandler(base), page = await DocumentVision.shared.page(handler, withMask: true)?.mask
-        return PageStack.topSheet([page].compactMap { $0 } + (await foregrounds(base, handler).map(\.mask)), in: edges, insteadOf: quad)
+        return PageStack.topSheet([page].compactMap { $0 } + (await foregrounds(base, handler).map(\.mask)), in: edges, lines: await PrintedLines(in: base), insteadOf: quad)
     }
 
     /// Neben hellen Gegenständen, etwa weißen Tasten, rutscht eine Ecke leicht vom Papier ab. Passt sie nach dem Verlängern der Seiten

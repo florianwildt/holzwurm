@@ -73,7 +73,7 @@ Gemessen am 31. Dezember 2026 auf einem iPhone, je App ein Durchgang mit der Kam
 | 10 wenig Licht | 0,73 % | 0,87 % | 0,46 % | 1,26 % | 1,73 % |
 | **5 Papierstapel** | 19,8 % | 14,7 % | 19,0 % | 19,9 % | 20,1 % |
 
-Auf Blatt 5 enthalten vier Apps zusätzlich fremdes Papier, der Beleg selbst bleibt vollständig. Nur bei Holzwurm fehlen der Briefkopf und Teile am rechten Rand.
+Auf Blatt 5 enthalten vier Apps zusätzlich fremdes Papier, der Beleg selbst bleibt vollständig. Nur bei Holzwurm fehlen der Briefkopf und Teile am rechten Rand. Die Ursache ist inzwischen behoben, siehe [Papierstapel](README.md#papierstapel-31-dezember-2026). Die Tabelle zeigt weiter den Stand beim Scannen.
 
 **Nach dem vorab festgelegten Kriterium** (1,5 %, ohne Blatt 7) stünde es Holzwurm 7, Scanner Pro 6, QuickScan 5, Dateien 4, Notizen 4 von 9. Diese Rangfolge taugt nicht als Beleg, aus drei Gründen:
 
