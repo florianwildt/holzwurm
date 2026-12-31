@@ -431,3 +431,37 @@ Ob die Zuschnitte richtig sind, ist nach Augenschein beurteilt. Entwickelt wurde
 **Wartezeit:** Auf den Stapelfotos 17 bis 19 dauerte es 5,7 bis 6,7 Sekunden bis zur Aufnahme. Bei 18 und 19 lief der genaue Blick zweimal, je rund zwei Sekunden, weil er schon beim Hinlegen des Blatts begann. Jetzt wartet er auf ein ruhiges Bild, höchstens eine Sekunde. Außerdem rechnet er die Masken nur einmal, und die Texterkennung läuft gleichzeitig. Auf dem Mac macht das wenig aus (33 Fotos im Mittel 0,62 statt 0,67 Sekunden, gleiche Ecken). Wie viel es auf dem iPhone bringt, ist noch nicht gemessen.
 
 **Automatik nachgestellt**, vierte Reihe: ruhig gehalten 49 von 49, in Bewegung 0, ohne Blatt 4, nach einem Blattwechsel 43 von 49, alles wie zuvor. Genau einmal aufgenommen wurden 48 statt 49 Seiten; die doppelte Aufnahme bei Foto 15 trat in vier Wiederholungen nicht wieder auf, mit dem alten Stand ebenso wenig.
+
+## Gerade Zeilen, Ecken und Ränder (31. Dezember 2026)
+
+Alle 244 echten Fotos wurden mit den gespeicherten Umrissen einmal mit `d611d75` und einmal mit dem neuen Stand fertig bearbeitet.
+
+**Geändert:**
+
+- Das Geradebiegen vergleicht jetzt auch weit entfernte Streifen und richtet sich nach der Grundlinie der Schrift. Gedruckte Linien werden durchgehend verfolgt. Die letzte Runde rechnet mit doppelter Auflösung.
+- Ob eine Seite quer liegt, entscheidet die Dichte der Schrift. Auf 234 Fotos trennt das Merkmal klar: aufrecht höchstens 0,53, quer mindestens 1,72.
+- Umgeknickte Ecken werden nur noch gefüllt, wenn dort Untergrund zu sehen ist.
+- Schmale dunkle Reste am Blattrand bekommen die Farbe des Papiers. Falten verlieren den größten Teil ihres Farbstichs.
+
+| | vorher | nachher |
+|---|---|---|
+| Welle innerhalb einer Zeile, Median (90 % der Seiten darunter) | 0,39 mm (1,9 mm) | 0,09 mm (0,2 mm) |
+| dasselbe auf dem zerknüllten Blatt 6, Median | 1,0 mm | 0,1 mm |
+| Tabellenlinien, die mehr als 1 Punkt schwanken (Seite 2480 Punkte breit) | 387 von 451 | 4 von 462 |
+| gefüllte Ecken, davon ohne Knick | 37, davon 15 | 22, davon 0 |
+| erkannte Wörter auf 61 Seiten, jede vierte | 6552 | 6562 |
+| erzeugte Einzelblätter 1000–1299 | 300 von 300 | 300 von 300 |
+| erzeugte Stapel 200–259, 400–459, 600–659 | 56, 52, 56 von 60 | 56, 52, 56 von 60 |
+| Zeit je Seite auf dem Mac, vier gleichzeitig | rund 0,25 s | rund 0,6 s |
+
+Die Welle ist auf 233 Seiten gemessen, auf den übrigen fand das Messprogramm zu wenig Zeilen. Ob ein Knick vorliegt, ist nach Augenschein beurteilt. Entwickelt wurde an denselben Fotos.
+
+**Gegenprüfung:** Ein zweites Modell (Opus) beurteilte 30 Paare, ohne zu wissen, welche Fassung neu ist. 27-mal war die neue besser, zweimal gleich, einmal die alte leicht (unlesbares Foto). Es fand außerdem Fehler an selbst erzeugten Seiten, die danach behoben wurden: Schrift direkt an der Blattkante verschwand, Zeilen in nummerierten Listen wurden kursiv, schräge Diagrammlinien wurden waagerecht. Der Blindvergleich entstand vor diesen Korrekturen und wurde nicht wiederholt; alle Zahlen der Tabelle gelten für den Endstand.
+
+**Offen:**
+
+- Auf zerknülltem Papier bleiben einzelne Knicke in der Schrift. Foto 10 der dritten Reihe misst schlechter als vorher (1,7 statt 0,8 mm).
+- Auf vier Fotos bei wenig Licht sind Flecken etwas kräftiger als vorher.
+- Ein randabfallend gedruckter Rahmen unter etwa 1,5 % der Seitenbreite gilt als Rest und wird entfernt.
+- Linien in formatfüllenden Fotos können weiterhin verzogen werden.
+- Die Dauer auf dem iPhone ist nicht gemessen.

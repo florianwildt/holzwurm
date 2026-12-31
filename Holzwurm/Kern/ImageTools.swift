@@ -3,6 +3,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
 import ImageIO
+import simd
 import UniformTypeIdentifiers
 
 enum PageColor: String, Codable, CaseIterable, Sendable { case color, blackWhite }
@@ -90,8 +91,27 @@ enum ImageTools {
         filter.inputImage = output
         filter.amount = 1
         if let improved = filter.outputImage { output = improved.cropped(to: extent) }
+        let neutral = CIFilter.colorCubeWithColorSpace()
+        neutral.inputImage = output; neutral.cubeDimension = Float(neutralSize); neutral.cubeData = neutralPaper; neutral.colorSpace = CGColorSpace(name: CGColorSpace.sRGB)
+        if let clean = neutral.outputImage { output = clean.cropped(to: extent) }
         return context.createCGImage(output, from: extent).map { color == .color ? $0 : grayscale($0) } ?? image
     }
+
+    private static let neutralSize = 64
+    /// Falten und Schattenreste im weißen Papier verlieren den größten Teil ihres Farbstichs. Die Helligkeit bleibt, damit zart hinterlegte
+    /// Tabellen sichtbar sind; kräftigere Farben und alles Dunklere bleiben ganz, wie sie sind.
+    private static let neutralPaper: Data = {
+        func step(_ x: Float, _ a: Float, _ b: Float) -> Float { let t = min(max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t) }
+        var cube: [Float] = []
+        cube.reserveCapacity(neutralSize * neutralSize * neutralSize * 4)
+        for b in 0..<neutralSize { for g in 0..<neutralSize { for r in 0..<neutralSize {
+            let color = SIMD3(Float(r), Float(g), Float(b)) * 255 / Float(neutralSize - 1), low = color.min(), tint = color.max() - low
+            let bright = step(low, 185, 215), pale = 1 - step(tint, 10, 24), gray = simd_dot(color, SIMD3(0.3, 0.59, 0.11))
+            let result = color + (SIMD3(repeating: gray) - color) * bright * pale * 0.65
+            cube += [result.x / 255, result.y / 255, result.z / 255, 1]
+        } } }
+        return cube.withUnsafeBytes { Data($0) }
+    }()
 
     /// Teilt durch die örtliche Papierhelligkeit. Schatten verschwinden, Papierränder und Schrift bleiben.
     static func evenlyLit(_ image: CGImage) -> CGImage? {
@@ -120,8 +140,8 @@ enum ImageTools {
     }
 }
 
-/// Füllt umgeknickte Ecken mit der Papierfarbe. Gefüllt wird nur ein klares Dreieck an der Ecke; farbige Balken, Fotos oder
-/// Tischränder bleiben unberührt.
+/// Füllt umgeknickte Ecken mit der Papierfarbe. Gefüllt wird nur ein klares Dreieck an der Ecke; farbige Balken, Fotos,
+/// Tischränder und Schatten auf glattem Papier bleiben unberührt.
 enum CornerFill {
     static func filled(_ image: CGImage) -> CGImage {
         let small = ImageTools.scaled(image, maxDimension: 700)
@@ -135,22 +155,20 @@ enum CornerFill {
         for fold in folds {
             let x: CGFloat = fold.corner == 1 || fold.corner == 2 ? width : 0, y: CGFloat = fold.corner < 2 ? height : 0
             let dx: CGFloat = x == 0 ? 1 : -1, dy: CGFloat = y == 0 ? 1 : -1
-            let across = (fold.across + 3) * scale * 1.04, down = (fold.down + 3) * scale * 1.04
-            let color = CGColor(srgbRed: fold.color.0 / 255, green: fold.color.1 / 255, blue: fold.color.2 / 255, alpha: 1)
-            context.setFillColor(color)
-            // Weicher Übergang zum Papier statt einer harten Kante.
-            context.setShadow(offset: .zero, blur: 6 * scale, color: color)
-            context.addLines(between: [CGPoint(x: x - dx * 40, y: y - dy * 40), CGPoint(x: x + dx * across, y: y - dy * 40), CGPoint(x: x + dx * across, y: y),
-                                       CGPoint(x: x, y: y + dy * down), CGPoint(x: x - dx * 40, y: y + dy * down)])
-            context.closePath()
-            context.fillPath()
+            guard let patch = bitmap.patch(for: fold) else { continue }
+            context.interpolationQuality = .high
+            context.saveGState()
+            context.translateBy(x: x, y: y)
+            context.scaleBy(x: dx * scale, y: -dy * scale)
+            context.draw(patch, in: CGRect(x: 0, y: -CGFloat(patch.height), width: CGFloat(patch.width), height: CGFloat(patch.height)))
+            context.restoreGState()
         }
         return context.makeImage() ?? image
     }
 }
 
 private struct ColorBitmap {
-    struct Fold { let corner: Int; let across: CGFloat, down: CGFloat; let color: (CGFloat, CGFloat, CGFloat) }
+    struct Fold { let corner: Int; let across: CGFloat, down: CGFloat }
     let width: Int, height: Int
     private var pixels: [UInt8]
 
@@ -241,6 +259,54 @@ private struct ColorBitmap {
             if position < 0.85 { inside += 1; if seen[d * size + a] { insideFilled += 1 } } else if position > 1.2, a > edge, d > edge, seen[d * size + a] { outsideFilled += 1 }
         } }
         guard inside > 0, Double(insideFilled) / Double(inside) > 0.8, Double(outsideFilled) / Double(inside) < 0.12 else { return nil }
-        return Fold(corner: corner, across: CGFloat(across), down: CGFloat(down), color: reference)
+        let fold = Fold(corner: corner, across: CGFloat(across), down: CGFloat(down))
+        return isPaperEdge(fold) ? fold : nil
+    }
+
+    /// Am Knick endet das Papier: Die Farbe springt auf wenigen Pixeln. Schatten und Lichtflecken laufen weich aus, und Papier im Schatten
+    /// wird dunkler, behält aber seinen Farbton. Im Zweifel bleibt die Ecke, wie sie ist, denn dort kann Schrift stehen.
+    private func isPaperEdge(_ fold: Fold) -> Bool {
+        let steps = 24
+        var jumps = 0, beyond = SIMD3<Double>.zero, paper = SIMD3<Double>.zero
+        for i in 0..<steps {
+            let t = 0.12 + 0.76 * (CGFloat(i) + 0.5) / CGFloat(steps), inner = nearby(fold, t, -7), outer = nearby(fold, t, 7), change = inner - outer
+            if (change * change).sum().squareRoot() > 40 { jumps += 1 }
+            beyond += nearby(fold, t, -12); paper += outer
+        }
+        guard jumps * 4 >= steps * 3 else { return false }
+        let ratio = beyond / simd_max(paper, SIMD3(repeating: 1))
+        return ratio.max() - ratio.min() > 0.1 || ratio.max() < 0.4
+    }
+
+    /// Farbe neben der Knicklinie, `t` läuft auf ihr von der einen zur anderen Seite; `distance` in Pixeln, positiv auf dem Papier.
+    private func nearby(_ fold: Fold, _ t: CGFloat, _ distance: CGFloat) -> SIMD3<Double> {
+        let length = hypot(fold.across, fold.down), a = fold.across * (1 - t) + fold.down / length * distance, d = fold.down * t + fold.across / length * distance
+        let c = color(fold.corner, min(max(Int(a), 0), width - 1), min(max(Int(d), 0), height - 1))
+        return SIMD3(Double(c.0), Double(c.1), Double(c.2))
+    }
+
+    /// Das fehlende Dreieck in der Farbe des angrenzenden Papiers, mit weichem Übergang. Obere linke Ecke ist die Seitenecke.
+    func patch(for fold: Fold) -> CGImage? {
+        // Schrift neben dem Knick soll nicht abfärben: helle Hälfte aus einem breiten Streifen.
+        let tones = (0...16).map { i -> SIMD3<Double> in
+            let t = min(max(CGFloat(i) / 16, 0.04), 0.96)
+            let near = stride(from: CGFloat(8), through: 22, by: 2).map { nearby(fold, t, $0) }.sorted { $0.sum() > $1.sum() }.prefix(4)
+            return near.reduce(.zero, +) / Double(near.count)
+        }
+        let soft = (0...16).map { i -> SIMD3<Double> in
+            let around = tones[max(i - 2, 0)...min(i + 2, 16)]
+            return around.reduce(SIMD3<Double>.zero, +) / Double(around.count)
+        }
+        let w = min(Int(fold.across) + 14, width), h = min(Int(fold.down) + 14, height), reach = fold.across * fold.down / hypot(fold.across, fold.down)
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        for d in 0..<h { for a in 0..<w {
+            let u = CGFloat(a) / fold.across, v = CGFloat(d) / fold.down, outside = (u + v - 1) * reach
+            let alpha = Double(min(max((8 - outside) / 5, 0), 1))
+            guard alpha > 0 else { continue }
+            let place = Double(v / max(u + v, 0.001)) * 16, k = min(Int(place), 15), tone = soft[k] + (soft[k + 1] - soft[k]) * (place - Double(k)), i = (d * w + a) * 4
+            for c in 0..<3 { bytes[i + c] = UInt8(min(max(tone[c] * alpha, 0), 255)) }
+            bytes[i + 3] = UInt8(alpha * 255)
+        } }
+        return bytes.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage() }
     }
 }

@@ -9,7 +9,7 @@ enum PageWarp {
     }
 
     static func lines(_ image: CGImage, _ quad: Quad) -> PageField? {
-        flattened(ImageTools.scaled(image, maxDimension: 1600), quad, field: nil).flatMap { PageField($0) }
+        flattened(ImageTools.scaled(image, maxDimension: 2800), quad, field: nil).flatMap { PageField($0) }
     }
 
     private static func flattened(_ image: CGImage, _ quad: Quad, field: PageField?) -> CGImage? {

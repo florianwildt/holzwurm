@@ -18,7 +18,11 @@ enum PageProcessor {
     static func render(_ original: CGImage, _ recipe: PageRecipe) -> CGImage {
         var page = ImageTools.cropped(original, to: recipe.quad)
         if recipe.fillsCorners, recipe.quad != .full { page = CornerFill.filled(page) }
-        if !recipe.isFinished { page = ImageTools.enhanced(PageLight.evened(page), color: recipe.color) } else if recipe.color == .blackWhite { page = ImageTools.grayscale(page) }
+        if !recipe.isFinished {
+            page = PageLight.evened(page)
+            if recipe.quad != .full { page = PageEdge.cleaned(page) }
+            page = ImageTools.enhanced(page, color: recipe.color)
+        } else if recipe.color == .blackWhite { page = ImageTools.grayscale(page) }
         return ImageTools.rotated(page, quarterTurns: recipe.turns)
     }
 

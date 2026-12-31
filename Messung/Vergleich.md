@@ -136,6 +136,8 @@ Stand: 31. Dezember 2026. Holzwurm hat dieselben zehn Blätter noch einmal gesca
 - **Blatt 4:** Die glatte Ecke unten rechts ist weiß übermalt, das Wort „Teppich)“ fehlt. Das Füllen umgeknickter Ecken griff, obwohl nichts geknickt ist. Keine andere App verliert dort Inhalt.
 - **Blätter 2 und 7:** Die Tabellenzeilen haben zwischen Text und Betrag eine Stufe.
 
+Nachtrag: Beides ist im Stand danach behoben, siehe [Gerade Zeilen, Ecken und Ränder](README.md#gerade-zeilen-ecken-und-ränder-31-dezember-2026). Der Vergleich oben zeigt den Stand davor.
+
 ### Grenzen
 
 - **Holzwurm hatte einen Vorteil.** Es wurde zwischen Runde 2 und der sechsten Reihe an genau diesen zehn Blättern verbessert und mehrfach geprüft. Die anderen Apps hatten einen Durchgang. Wie gut Holzwurm auf unbekannten Blättern abschneidet, zeigt das nicht.
