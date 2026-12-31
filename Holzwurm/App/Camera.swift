@@ -27,6 +27,8 @@ import UIKit
     @ObservationIgnored private var photoReader: PhotoReader?
     @ObservationIgnored var captureAngle: CGFloat = 90
 
+    @ObservationIgnored private var tracker = QuadTracker()
+
     // Automatik
     @ObservationIgnored private var lastQuad: Quad?
     @ObservationIgnored private var capturedQuad: Quad?
@@ -66,7 +68,7 @@ import UIKit
 
     func stop() {
         wantsToRun = false
-        steady = 0; progress = 0; lastQuad = nil; onQuad?(nil)
+        steady = 0; progress = 0; lastQuad = nil; tracker = QuadTracker(); onQuad?(nil)
         let session = session
         queue.async { if session.isRunning { session.stopRunning() } }
     }
@@ -88,6 +90,9 @@ import UIKit
         video.alwaysDiscardsLateVideoFrames = true
         video.setSampleBufferDelegate(frames, queue: DispatchQueue(label: "camera.frames"))
         if session.canAddOutput(video) { session.addOutput(video) }
+        // Die Randerkennung liest die Helligkeitsebene direkt aus.
+        let format = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        if video.availableVideoPixelFormatTypes.contains(format) { video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: format] }
         if (try? device.lockForConfiguration()) != nil {
             if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
             if device.isAutoFocusRangeRestrictionSupported { device.autoFocusRangeRestriction = .near }
@@ -143,8 +148,9 @@ import UIKit
 
     private func receive(_ finding: CornerDetector.Finding?) {
         guard wantsToRun else { return }
-        let quad = finding?.quad
-        onQuad?(quad)
+        let quad = finding.map { finding in lastQuad.map(finding.quad.aligned(to:)) ?? finding.quad }
+        // Die Automatik urteilt nach dem unveränderten Fund, der Rahmen zeigt den beruhigten.
+        onQuad?(tracker.update(finding.map { $0.fitted ?? $0.quad }))
         defer { lastQuad = quad }
         guard capturesAutomatically, !isCapturing else { return }
         guard let quad, let finding else {
@@ -156,7 +162,7 @@ import UIKit
         missing = 0
         if waitsForNextPage {
             // Dieselbe Seite nicht noch einmal aufnehmen: erst wenn sie sich deutlich bewegt oder verschwindet.
-            if let capturedQuad, quad.distance(to: capturedQuad) < 0.1 { return }
+            if let capturedQuad, quad.aligned(to: capturedQuad).distance(to: capturedQuad) < 0.1 { return }
             waitsForNextPage = false
         }
         let calm = lastQuad.map { quad.distance(to: $0) < 0.018 } ?? false
@@ -225,6 +231,7 @@ struct CameraPreview: UIViewRepresentable {
             outline.lineWidth = 3; outline.lineJoin = .round
             outline.strokeColor = UIColor.accent.cgColor
             outline.fillColor = UIColor.accent.withAlphaComponent(0.14).cgColor
+            outline.opacity = 0
             layer.addSublayer(outline)
         }
         required init?(coder: NSCoder) { fatalError() }
@@ -247,13 +254,20 @@ struct CameraPreview: UIViewRepresentable {
         }
 
         func show(_ quad: Quad?) {
-            guard let quad else { outline.path = nil; return }
+            // Kommt und geht weich; die Deckkraft blendet Core Animation von selbst über.
+            guard let quad else { outline.opacity = 0; return }
             let path = CGMutablePath()
             path.addLines(between: quad.corners.map { previewLayer.layerPointConverted(fromCaptureDevicePoint: $0) })
             path.closeSubpath()
+            guard outline.opacity > 0 else {
+                outline.removeAnimation(forKey: "path")
+                outline.path = path; outline.opacity = 1
+                return
+            }
+            // Etwas länger als der Abstand zweier Funde, damit die Bewegung nicht stockt.
             let animation = CABasicAnimation(keyPath: "path")
             animation.fromValue = outline.presentation()?.path ?? outline.path
-            animation.duration = 0.1
+            animation.duration = 0.16
             outline.path = path
             outline.add(animation, forKey: "path")
         }

@@ -7,10 +7,19 @@ import Vision
 /// Sucht die Ecken einer Seite. `quick` läuft live in der Kamera, `thorough` nimmt sich Zeit: mehrere Anläufe, danach
 /// wird jede Seitenlinie an der tatsächlichen Papierkante ausgerichtet.
 enum CornerDetector {
-    struct Finding: Sendable { var quad: Quad; var confidence: Float }
+    struct Finding: Sendable {
+        var quad: Quad; var confidence: Float
+        /// An der Papierkante ausgerichtet, für den Rahmen in der Kamera.
+        var fitted: Quad?
+    }
 
     static func quick(_ buffer: CVPixelBuffer) async -> Finding? {
-        await segmentation(ImageRequestHandler(buffer))
+        guard var finding = await segmentation(ImageRequestHandler(buffer)) else { return nil }
+        if let gray = GrayBitmap(buffer, maxDimension: 640) {
+            let refined = gray.refined(finding.quad)
+            if gray.edgeSupport(refined) >= gray.edgeSupport(finding.quad) { finding.fitted = refined }
+        }
+        return finding
     }
 
     static func quick(_ image: CGImage) async -> Finding? {
@@ -255,6 +264,22 @@ struct GrayBitmap {
             return true
         }
         guard drawn else { return nil }
+        pixels = data
+    }
+
+    /// Verkleinerte Helligkeit eines Kamerabilds; nil, wenn es keine eigene Helligkeitsebene hat.
+    init?(_ buffer: CVPixelBuffer, maxDimension: Int) {
+        guard CVPixelBufferGetPlaneCount(buffer) == 2, CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard [kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange].contains(CVPixelBufferGetPixelFormatType(buffer)),
+              let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let fullWidth = CVPixelBufferGetWidthOfPlane(buffer, 0), fullHeight = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), step = max((max(fullWidth, fullHeight) + maxDimension - 1) / maxDimension, 1)
+        let width = fullWidth / step, height = fullHeight / step
+        guard width > 0, height > 0 else { return nil }
+        var data = [UInt8](repeating: 0, count: width * height)
+        for y in 0..<height { for x in 0..<width { data[y * width + x] = base[(y * step + step / 2) * row + x * step + step / 2] } }
+        self.width = width; self.height = height
         pixels = data
     }
 
