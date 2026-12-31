@@ -137,6 +137,7 @@ func error(_ c: [CGPoint]?, _ t: [CGPoint]) -> Double { guard let c else { retur
 func flat(_ c: [CGPoint]?) -> [Double] { (c ?? []).flatMap { [Double($0.x), Double($0.y)] } }
 func plain(_ s: String) -> String { ForeignWords.folded(s).filter { $0.isLetter || $0.isNumber } }
 
+#if !VERGLEICH // Vergleich.swift nutzt nur den Bildgenerator
 @main struct Bench { static func main() async {
   let a = CommandLine.arguments, shard = Int(a[1])!, of = Int(a[2])!, first = Int(a[3])!, count = Int(a[4])!, out = a[5]
   for i in stride(from: first + shard, to: first + count, by: of) {
@@ -159,3 +160,4 @@ func plain(_ s: String) -> String { ForeignWords.folded(s).filter { $0.isLetter 
     let h = FileHandle(forWritingAtPath: out + "/r\(shard).jsonl")!; h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
   }
 } }
+#endif
