@@ -173,6 +173,32 @@ Gemessen wurde in einem sauberen Klon des Commits, jede Reihe einmal. Keine Text
 
 Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-bc8263b.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-bc8263b.jsonl), [Bilder 20000–20299](Ergebnisse/bilder-20000-300-bc8263b.jsonl), [Bilder 50000–50299](Ergebnisse/bilder-50000-300-bc8263b.jsonl)
 
+## Fünfter Stand: Kern-Commit `55796ee`
+
+31. Dezember 2026, derselbe Mac, derselbe Bildgenerator, dieselben Kriterien. Anlass war der Fehler bei Bild 50004: Vision las „2026-03-081“.
+
+- **Nachlesen:** Hat ein Datum eine Ziffer zu viel, wird die Zeile als enger Ausschnitt noch einmal gelesen, wie bisher schon bei fremden Buchstaben („202ął“). Hinter Wörtern wie Artikel-Nr., Rechnungsnummer oder Konto gilt so eine Zahl nicht als Datum.
+- **Offen lassen:** Bleibt ein als Datum beschriftetes Datum unlesbar, gibt die App kein anderes, schwächer belegtes Datum aus. Welche Ziffer falsch ist, rät sie nicht.
+
+| | Bilder 1000–1299 | Bilder 9000–9299 | Bilder 20000–20299 | Bilder 50000–50299 | Neue Bilder 70000–70299 |
+|---|---|---|---|---|---|
+| Ecken, unversehrte Blätter | 270 von 270 | 270 von 270 | 270 von 270 | 270 von 270 | 269 von 270 |
+| Ecken, umgeknickte Papierecke | 30 von 30 | 30 von 30 | 30 von 30 | 30 von 30 | 30 von 30 |
+| Dokumenttyp | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| Belegdatum | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| Unternehmen | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 | 300 von 300 |
+| Alle drei Angaben ohne Sprachmodell | 300 von 300 | 300 von 300 | 299 von 300 | 300 von 300 | 300 von 300 |
+
+Nur die neue Reihe war vorher unbenutzt. Alle drei Angaben zusammen stimmten dort bei 300 von 300 Belegen, mit 95 % Sicherheit liegt die wahre Quote bei Bildern dieser Art zwischen 98,7 und 100 %. Für die Ecken auf unversehrten Blättern sind es 97,9 bis 99,9 %. Apple Vision fand dort 263 von 270 Mal alle Ecken. Auch hier gilt: derselbe Generator, dieselben erfundenen Unternehmen und Texte.
+
+**Fehler der neuen Reihe:** Bei Bild 70086 (Holz mit Schatten) lag eine Ecke 4,3 % der Bilddiagonale daneben. Typ, Unternehmen und Datum stimmten. Die Eckenerkennung wurde in diesem Stand nicht geändert.
+
+Entwickelt wurde mit den Bildern 40000 bis 40399 (Datum 400 von 400 richtig) und mit ausgedachten Textzeilen. Visions angehängte Ziffer ist selten; ihre Behandlung ist deshalb vor allem an diesen Textzeilen und an Bild 50004 geprüft.
+
+Gemessen wurde in einem sauberen Klon des Commits. Beim ersten Lauf der Reihen 70000, 1000 und 9000 lief zeitweise ein anderes Programm mit Texterkennung auf demselben Mac. Diese drei Reihen wurden deshalb allein wiederholt; Ecken, Angaben und Zeilenzahlen waren in beiden Läufen gleich, die Rohdaten stammen aus der Wiederholung. Keine Texterkennung blieb leer. Gegenüber `bc8263b` änderte sich in den vier alten Reihen bei Ecken und Angaben nur das Datum von Bild 50004. Die Eckabstände wurden mit einem zweiten Programm nachgerechnet.
+
+Rohdaten: [Bilder 1000–1299](Ergebnisse/bilder-1000-300-55796ee.jsonl), [Bilder 9000–9299](Ergebnisse/bilder-9000-300-55796ee.jsonl), [Bilder 20000–20299](Ergebnisse/bilder-20000-300-55796ee.jsonl), [Bilder 50000–50299](Ergebnisse/bilder-50000-300-55796ee.jsonl), [Bilder 70000–70299](Ergebnisse/bilder-70000-300-55796ee.jsonl)
+
 ## Wiederholen
 
 ```bash
