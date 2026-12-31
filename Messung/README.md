@@ -366,10 +366,12 @@ Bisher galt eine Seite nur wegen ihrer Lage als schon aufgenommen. Bewegte sich 
 | | ausgeschaltet | eingeschaltet |
 |---|---|---|
 | erstes Blatt genau einmal aufgenommen | 39 von 39 | 39 von 39 |
-| dasselbe Blatt noch einmal aufgenommen | 35 von 39 | 2 von 39 |
+| dasselbe Blatt noch einmal aufgenommen | 35 von 39 | 1 von 39 |
 | nächstes Blatt aufgenommen | 35 von 39 | 39 von 39 |
 
-Das nächste Blatt kommt zuverlässiger, weil die App auch eine schon aufgenommene Stelle alle gut 1,2 Sekunden neu liest.
+Das nächste Blatt kommt zuverlässiger, weil die App auch eine schon aufgenommene Stelle alle gut 1,2 Sekunden neu liest. Ein zweiter Lauf, neben dem andere Rechnungen liefen, ergab 2 statt 1 doppelte Aufnahme und sonst dieselben Zahlen.
+
+Die bisherige Messung `automatik.sh` ergibt auf dieser Reihe dasselbe wie vor der Änderung: ruhig gehalten 49 von 49, in Bewegung 0, ohne Blatt 4, nach einem Blattwechsel 43 von 49.
 
 **Einzelne Vergleiche** (`wiedererkennung.sh`), jedes Foto verkleinert als Kamerabild gegen alle anderen Fotos seiner Reihe. Die zehn Blätter haben fast denselben Vordruck. Mit den Reihen 1 bis 4 wurde entwickelt, Reihe 5 war vorher ungesehen:
 
