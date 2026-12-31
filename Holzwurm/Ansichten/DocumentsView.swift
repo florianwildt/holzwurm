@@ -24,6 +24,11 @@ struct DocumentsView: View {
     /// Das geöffnete Dokument in Bearbeitung.
     @State private var editor: ScanSession?
     @Environment(AppSettings.self) private var settings
+    @Environment(PlusStore.self) private var plus
+    /// Dokumente, die in den gerade ausgesuchten neuen Favoriten sollen.
+    @State private var moving: Set<UUID> = []
+    @State private var picksFolder = false
+    @State private var showsPlus = false
 
     private struct Search: Equatable { var query: String; var entries: [DocumentEntry]; var sort: DocumentSort }
     private var words: [String] { TextSearch.words(query) }
@@ -55,7 +60,10 @@ struct DocumentsView: View {
             .scrollDismissesKeyboard(.immediately)
             .safeAreaBar(edge: .top) { SearchField(query: $query, isFocused: $searchIsFocused).padding(.horizontal).padding(.bottom, 8) }
             // Schwebt über der Liste, weil die Systemleiste keine größeren Knöpfe zulässt.
-            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { if !searchIsFocused { ScanButton { editor?.saveOnLeaving(); dismiss() } } }
+            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+                if selects { MoveBar(targets: targets(for: selection), isEnabled: !selection.isEmpty, move: { move(selection, to: $0) }, addFavorite: { addFavorite(for: selection) }) }
+                else if !searchIsFocused { ScanButton { editor?.saveOnLeaving(); dismiss() } }
+            }
             .toolbar {
                 DocumentTools(selects: selects, canSelect: !results.isEmpty, shared: shared, toggle: toggleSelecting) { showsSettings = true }
             }
@@ -94,7 +102,11 @@ struct DocumentsView: View {
         }
         .onChange(of: words) { editor?.search(words) }
         .sheet(isPresented: $showsSettings) { SettingsView() }
-        .problemAlert(Binding { !showsSettings ? library.problem : nil } set: { library.problem = $0 })
+        .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let folder) = result, let favorite = library.addFavorite(folder) { move(moving, to: favorite.id) }
+        }
+        .sheet(isPresented: $showsPlus, onDismiss: { if plus.isUnlocked { picksFolder = true } }) { PlusView() }
+        .problemAlert(Binding { !showsSettings && !showsPlus ? library.problem : nil } set: { library.problem = $0 })
     }
 
     private func toggleSelecting() {
@@ -106,7 +118,30 @@ struct DocumentsView: View {
     @ViewBuilder private func actions(_ entry: DocumentEntry) -> some View {
         ShareLink(item: entry.url) { Label("Teilen", systemImage: "square.and.arrow.up") }
         Button("Umbenennen", systemImage: "pencil") { newName = entry.name; renamed = entry }
+        Menu("Verschieben", systemImage: "folder") {
+            ForEach(targets(for: [entry.id])) { target in Button(target.name, systemImage: target.symbol) { move([entry.id], to: target.favoriteID) } }
+            Button("Favorit hinzufügen", systemImage: "plus") { addFavorite(for: [entry.id]) }
+        }
         Button("Löschen", systemImage: "trash", role: .destructive) { deleted = entry }
+    }
+
+    /// Der eigene Ordner und alle Favoriten, ohne den, in dem schon alle diese Dokumente liegen.
+    private func targets(for ids: Set<UUID>) -> [MoveTarget] {
+        let current = Set(library.entries.filter { ids.contains($0.id) }.map { library.favorite($0.favoriteID)?.id })
+        let own = settings.usesCloud ? MoveTarget(name: "iCloud Drive", symbol: "icloud") : MoveTarget(name: String(localized: "Auf meinem iPhone"), symbol: "iphone")
+        return ([own] + library.favorites.map { MoveTarget(favoriteID: $0.id, name: $0.name, symbol: "folder") }).filter { current != [$0.favoriteID] }
+    }
+
+    private func move(_ ids: Set<UUID>, to favoriteID: UUID?) {
+        // Ein offenes Dokument sichert zuerst, sonst schriebe es später wieder in den alten Ordner.
+        if let openID, ids.contains(openID) { closeEditor(openID) }
+        if selects { toggleSelecting() }
+        Task { await library.move(ids, to: favoriteID) }
+    }
+
+    private func addFavorite(for ids: Set<UUID>) {
+        moving = ids
+        if plus.allowsFavorite(after: library.favorites.count) { picksFolder = true } else { showsPlus = true }
     }
 
     private var openID: UUID? { selects ? opened : selection.first }
@@ -122,6 +157,45 @@ struct DocumentsView: View {
         if let editor, let id = editor.entry?.id, id == openID, library.entries.contains(where: { $0.id == id }) {
             EditView(session: editor, camera: camera) { closeEditor(id) }.id(ObjectIdentifier(editor))
         } else { EmptyEditor() }
+    }
+}
+
+private struct MoveTarget: Identifiable, Equatable {
+    /// Nil für den eigenen Ordner der App.
+    var favoriteID: UUID?
+    var name: String
+    var symbol: String
+    var id: UUID? { favoriteID }
+}
+
+/// Ziele zum Verschieben; stehen beim Auswählen an Stelle des Kamera-Knopfs.
+private struct MoveBar: View {
+    let targets: [MoveTarget]
+    let isEnabled: Bool
+    let move: (UUID?) -> Void
+    let addFavorite: () -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(targets) { target in
+                    Button { move(target.favoriteID) } label: { chip(target.symbol, target.name) }.accessibilityLabel("In „\(target.name)“ verschieben")
+                }
+                Button(action: addFavorite) { chip("plus", nil) }.accessibilityLabel("Favorit hinzufügen")
+            }
+            .buttonStyle(.plain).padding(.horizontal).padding(.vertical, 8)
+        }
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled()
+        .disabled(!isEnabled).animation(.snappy, value: targets)
+    }
+
+    private func chip(_ symbol: String, _ name: String?) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            if let name { Text(name).lineLimit(1).foregroundStyle(isEnabled ? .primary : .secondary) }
+        }
+        .font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minWidth: 44, minHeight: 44).contentShape(.capsule)
+        .glassEffect(.regular.interactive(isEnabled), in: .capsule)
     }
 }
 

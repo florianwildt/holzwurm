@@ -57,6 +57,21 @@ enum FolderAccess {
         return (try write(data, name: name, to: folder, replacing: replacing), stale ? try? folder.bookmarkData() : nil)
     }
 
+    /// Entfernt eine Kopie nach dem Verschieben. Falsch, wenn sie inzwischen anders ist als `data`; dann bleibt sie liegen.
+    static func delete(_ fileName: String, in favorite: Favorite, ifEqualTo data: Data) throws -> Bool {
+        var stale = false
+        let folder = try URL(resolvingBookmarkData: favorite.bookmark, bookmarkDataIsStale: &stale)
+        let accessing = folder.startAccessingSecurityScopedResource()
+        defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
+        guard exists(fileName, in: folder) else { return true }
+        var coordination: NSError?, found: Result<Data, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: folder.appendingPathComponent(fileName), error: &coordination) { url in found = Result { try Data(contentsOf: url) } }
+        if let coordination { throw coordination }
+        guard try found?.get() == data else { return false }
+        try delete(fileName, in: folder)
+        return true
+    }
+
     static func rename(_ fileName: String, to name: String, in folder: URL) throws -> String {
         guard fileName != name + ".pdf" else { return fileName }
         let source = folder.appendingPathComponent(fileName), target = FileNaming.unique(name) { $0 != fileName && exists($0, in: folder) } + ".pdf"

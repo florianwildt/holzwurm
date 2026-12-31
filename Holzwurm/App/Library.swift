@@ -18,6 +18,8 @@ struct DocumentEntry: Codable, Identifiable, Equatable, Sendable {
     var favoriteName: String?
     var needsCloudCopy = false
     var needsFavoriteCopy = false
+    /// Kopien in früheren Ordnern, die verschwinden, sobald das Dokument am neuen Ort liegt.
+    var formerCopies: [FavoriteCopy]?
     /// Die Texterkennung ist an mindestens einer Seite gescheitert und wird nachgeholt; nil, wenn alles gelesen ist.
     var needsText: Bool?
     /// Ungelesene Seiten, die beim Nachholen gedreht werden dürfen, gezählt ab 0. Von Hand gedrehte fehlen; bei älteren Einträgen nil, dann wird nichts gedreht.
@@ -30,6 +32,8 @@ struct DocumentEntry: Codable, Identifiable, Equatable, Sendable {
     /// Kurzer Titel für die Liste.
     var title: String { [type?.title, issuer].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? name }
 }
+
+struct FavoriteCopy: Codable, Equatable, Sendable { var favoriteID: UUID; var fileName: String }
 
 extension String { var nonEmpty: String? { isEmpty ? nil : self } }
 
@@ -51,6 +55,8 @@ struct SearchResult: Identifiable, Equatable, Sendable {
     @ObservationIgnored private var indexing: Task<Void, Never>?
     @ObservationIgnored private var isReconciling = false
     @ObservationIgnored private var isExporting = false
+    /// Während des Ablegens kam Neues dazu.
+    @ObservationIgnored private var exportsAgain = false
     @ObservationIgnored private var isReadingMissingText = false
     /// Der zuletzt geöffnete Editor. Sein Dokument wird nicht nachgelesen, sonst arbeitete er mit veralteten Seiten weiter.
     @ObservationIgnored weak var editor: ScanSession?
@@ -110,7 +116,10 @@ struct SearchResult: Identifiable, Equatable, Sendable {
         }.value
         // Kopien und Originale können erst nach dem Öffnen des Dokuments abgelegt worden sein.
         var entry = entries.first { $0.id == old?.id } ?? old ?? DocumentEntry(fileName: fileName, date: details.date ?? .now, byteCount: pdf.count)
-        if entry.favoriteID != favoriteID { entry.favoriteName = nil }
+        if entry.favoriteID != favoriteID {
+            entry.favoriteName = entry.formerCopies?.last { $0.favoriteID == favoriteID }?.fileName
+            entry.formerCopies = entry.formerCopies?.filter { $0.favoriteID != favoriteID }
+        }
         entry.fileName = fileName; entry.type = details.type; entry.issuer = details.issuer; entry.date = details.date ?? entry.date
         entry.textRevision = (entry.textRevision ?? 0) + 1; entry.byteCount = pdf.count; entry.favoriteID = favoriteID
         entry.needsCloudCopy = settings.copiesToCloud || entry.cloudName != nil
@@ -147,11 +156,15 @@ struct SearchResult: Identifiable, Equatable, Sendable {
 
     /// Bringt alle ausstehenden Kopien an ihr Ziel. Läuft nach dem Sichern und bei jedem Öffnen der App.
     func export() async {
-        guard !isExporting else { return }
+        guard !isExporting else { exportsAgain = true; return }
         isExporting = true
         defer { isExporting = false }
+        repeat { exportsAgain = false; await exportPending() } while exportsAgain
+    }
+
+    private func exportPending() async {
         var tried: Set<UUID> = []
-        while let entry = entries.first(where: { ($0.needsCloudCopy || $0.needsFavoriteCopy) && !tried.contains($0.id) }) {
+        while let entry = entries.first(where: { ($0.needsCloudCopy || $0.needsFavoriteCopy || $0.formerCopies?.isEmpty == false) && !tried.contains($0.id) }) {
             tried.insert(entry.id)
             let favorite = entry.needsFavoriteCopy ? favorite(entry.favoriteID) : nil
             let result = await Task.detached(priority: .utility) { () -> (cloud: String?, favorite: (fileName: String, bookmark: Data?)?, error: Error?) in
@@ -171,8 +184,45 @@ struct SearchResult: Identifiable, Equatable, Sendable {
             if entry.needsFavoriteCopy, favorite == nil { current.needsFavoriteCopy = false }
             if let favorite, result.error != nil { problem = String(localized: "„\(entry.name)“ konnte nicht in „\(favorite.name)“ abgelegt werden. Es wird beim nächsten Öffnen erneut versucht.") }
             if !unchanged { tried.remove(entry.id) }
+            if current != entries.first(where: { $0.id == entry.id }) { put(current) }
+            let isPlaced = current.favoriteID == nil ? !current.needsCloudCopy || !settings.usesCloud : current.favoriteName != nil && !current.needsFavoriteCopy
+            if unchanged, isPlaced, current.formerCopies?.isEmpty == false { await removeFormerCopies(of: current) }
+        }
+    }
+
+    /// Räumt nach dem Verschieben den alten Ordner auf. Fehlschläge bleiben vorgemerkt.
+    private func removeFormerCopies(of entry: DocumentEntry) async {
+        for copy in entry.formerCopies ?? [] {
+            var isDone = true
+            if let folder = favorite(copy.favoriteID) {
+                do {
+                    let removed = try await Task.detached(priority: .utility) { try FolderAccess.delete(copy.fileName, in: folder, ifEqualTo: Data(contentsOf: entry.url)) }.value
+                    if !removed { problem = String(localized: "„\(entry.name)“ wurde in „\(folder.name)“ geändert und bleibt dort zusätzlich liegen.") }
+                } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {} catch { problem = error.localizedDescription; isDone = false }
+            }
+            guard isDone, var current = entries.first(where: { $0.id == entry.id }) else { continue }
+            current.formerCopies = current.formerCopies?.filter { $0 != copy }
+            if current.formerCopies?.isEmpty == true { current.formerCopies = nil }
             put(current)
         }
+    }
+
+    /// Verschiebt Dokumente in einen Favoriten oder ohne `favoriteID` in den eigenen Ordner. Die alte Kopie bleibt, bis das Dokument am neuen Ort liegt.
+    func move(_ ids: Set<UUID>, to favoriteID: UUID?) async {
+        for id in ids { await backgroundSaves[id]?.value }
+        for index in entries.indices where ids.contains(entries[index].id) && entries[index].favoriteID != favoriteID {
+            var entry = entries[index], former = entry.formerCopies ?? []
+            if let old = entry.favoriteID, let name = entry.favoriteName { former.append(FavoriteCopy(favoriteID: old, fileName: name)) }
+            // Geht es zurück, bevor aufgeräumt ist, wird die alte Kopie wieder die gültige.
+            entry.favoriteName = former.last { $0.favoriteID == favoriteID }?.fileName
+            former.removeAll { $0.favoriteID == favoriteID }
+            entry.favoriteID = favoriteID; entry.needsFavoriteCopy = favoriteID != nil
+            entry.formerCopies = former.isEmpty ? nil : former
+            if settings.copiesToCloud, favoriteID == nil || entry.cloudName == nil { entry.needsCloudCopy = true }
+            entries[index] = entry
+        }
+        save()
+        await export()
     }
 
     // MARK: Fehlender Text

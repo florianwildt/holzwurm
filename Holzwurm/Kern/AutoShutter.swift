@@ -21,6 +21,8 @@ struct AutoShutter {
     private var isSameSheet = false
 
     var isHeld: Bool { !captured.isEmpty }
+    /// Ein schon gescanntes Blatt liegt im Bild.
+    var holdsSameSheet: Bool { isSameSheet && (isHeld || awaitsCaptured) }
 
     mutating func reset() { self = AutoShutter() }
 

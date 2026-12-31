@@ -17,8 +17,8 @@ import UIKit
     /// Die Automatik nimmt kein Blatt auf, das in `sheets` schon vorkommt.
     var avoidsDuplicates = false { didSet { if avoidsDuplicates != oldValue { check = SheetCheck(); if !avoidsDuplicates, shutter.step == .sameSheet { shutter.release() } } } }
     @ObservationIgnored var sheets: SheetMemory?
-    /// Zählt, wie oft ein schon gescanntes Blatt erkannt wurde.
-    private(set) var duplicateCount = 0
+    /// Ein schon gescanntes Blatt liegt im Bild, und der Hinweis darauf ist angebracht.
+    private(set) var seesDuplicate = false
     var flash = FlashSetting.auto { didSet { if flash != .auto { setLight(false) } } }
     @ObservationIgnored var onPhoto: ((Data, CaptureReport?, SheetPrint?) -> Void)?
     @ObservationIgnored var onQuad: ((Quad?) -> Void)?
@@ -44,8 +44,7 @@ import UIKit
     @ObservationIgnored private var log = CaptureLog()
     @ObservationIgnored private var check = SheetCheck()
     @ObservationIgnored private var sheetPrint: SheetPrint?
-    /// Letzte Aufnahme oder letzter Hinweis auf ein gleiches Blatt.
-    @ObservationIgnored private var lastNotice = 0.0
+    @ObservationIgnored private var lastCapture = 0.0
     @ObservationIgnored private var report: CaptureReport?
     /// Lage der Seite im letzten Bild, für die Schärfe des Fotos.
     @ObservationIgnored private var lastQuad: Quad?
@@ -93,7 +92,7 @@ import UIKit
         wantsToRun = false
         keepRejected()
         setLight(false); blurStart = nil; lastQuad = nil
-        shutter.reset(); check = SheetCheck(); progress = 0; tracker = QuadTracker(); log = CaptureLog(); searchStart = nil; onQuad?(nil); onSearch?(false, nil)
+        shutter.reset(); check = SheetCheck(); seesDuplicate = false; progress = 0; tracker = QuadTracker(); log = CaptureLog(); searchStart = nil; onQuad?(nil); onSearch?(false, nil)
         frames.reset()
         let session = session
         queue.async { if session.isRunning { session.stopRunning() } }
@@ -198,7 +197,7 @@ import UIKit
         if data == nil, let best = rejected.max(by: { $0.sharpness < $1.sharpness }) { data = best.data; report = best.report }
         rejected = []; blurStart = nil
         shutter.didCapture(); check.didCapture(); progress = 0
-        lastNotice = CACurrentMediaTime()
+        lastCapture = CACurrentMediaTime(); seesDuplicate = false
         guard let data else { return }
         captureCount += 1
         onPhoto?(data, report, sheetPrint)
@@ -234,6 +233,7 @@ import UIKit
         // Solange der genaue Blick läuft, wartet die Automatik, statt die Seite für verschwunden zu halten.
         if case .found = result { shutter.update(finding, isFocusing: device?.isAdjustingFocus == true, isBlurred: holdsForFocus(finding?.quad, sharpness)) } else { shutter.wait(quick) }
         log.note(at: CACurrentMediaTime(), quick: quick, result: result, shutter: shutter, sharpness: sharpness, brightness: brightness, isLit: isLit)
+        if seesDuplicate, !shutter.holdsSameSheet { seesDuplicate = false }
         guard capturesAutomatically else { return }
         progress = shutter.progress
         let now = CACurrentMediaTime()
@@ -250,10 +250,8 @@ import UIKit
         case .release: shutter.release()
         case .hold:
             shutter.hold(); progress = 0
-            // Gleich nach der Aufnahme bewegt sich oft nur die Hand; dann und bei Wiederholungen bleibt der Hinweis aus.
-            let now = CACurrentMediaTime()
-            if now - lastNotice > 3 { duplicateCount += 1 }
-            lastNotice = now
+            // Gleich nach der Aufnahme bewegt sich oft nur die Hand; dann bleibt der Hinweis aus.
+            if CACurrentMediaTime() - lastCapture > 3 { seesDuplicate = true }
         }
     }
 

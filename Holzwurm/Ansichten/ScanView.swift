@@ -21,6 +21,7 @@ struct ScanView: View {
     @State private var confirmation: CaptureConfirmation.Moment?
 
     private struct Learning: Equatable { var isOn: Bool; var count: Int }
+    private struct Hiding: Equatable { var number: Int?; var isDuplicate: Bool?; var seesDuplicate: Bool }
 
     /// Steht die Systemleiste senkrecht am Rand, liegen Zurück, Fotoimport und Einstellungen dort.
     private var usesToolbar: Bool { toolbarEdge != nil }
@@ -64,16 +65,23 @@ struct ScanView: View {
         .sensoryFeedback(.impact(weight: .heavy, intensity: 1), trigger: camera.captureCount)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         .onChange(of: camera.captureCount) { withAnimation(.snappy(duration: 0.25)) { confirmation = .init(number: camera.captureCount, center: camera.pageCenter) } }
-        .task(id: confirmation?.number) {
-            guard confirmation != nil, (try? await Task.sleep(for: .seconds(1.4))) != nil else { return }
-            withAnimation(.easeOut(duration: 0.3)) { confirmation = nil }
+        .task(id: Hiding(number: confirmation?.number, isDuplicate: confirmation?.isDuplicate, seesDuplicate: camera.seesDuplicate)) {
+            // Der Hinweis auf ein gescanntes Blatt bleibt, solange es daliegt, und mindestens drei Sekunden; kurze Aussetzer der Erkennung überbrückt er.
+            guard let confirmation, !confirmation.isDuplicate || !camera.seesDuplicate else { return }
+            let rest = confirmation.isDuplicate ? max(3 - Date.now.timeIntervalSince(confirmation.start), 0.6) : 1.4
+            guard (try? await Task.sleep(for: .seconds(rest))) != nil else { return }
+            withAnimation(.easeOut(duration: 0.3)) { self.confirmation = nil }
         }
         .onAppear { camera.onPhoto = { session.add($0, report: $1, print: $2) }; camera.sheets = session.sheets; apply() }
         .onDisappear { camera.stop(); confirmation = nil }
         .onChange(of: settings.capturesAutomatically) { apply() }
         .onChange(of: settings.flash) { apply() }
         .onChange(of: settings.avoidsDuplicates) { apply() }
-        .onChange(of: camera.duplicateCount) { withAnimation(.snappy(duration: 0.25)) { confirmation = .init(number: -camera.duplicateCount, center: camera.pageCenter) } }
+        .onChange(of: camera.seesDuplicate) {
+            guard camera.seesDuplicate else { return }
+            let start = confirmation.flatMap { $0.isDuplicate ? $0.start : nil } ?? .now
+            withAnimation(.snappy(duration: 0.25)) { confirmation = .init(number: camera.captureCount, isDuplicate: true, center: camera.pageCenter, start: start) }
+        }
         .task(id: Learning(isOn: runs && settings.capturesAutomatically && settings.avoidsDuplicates, count: session.learnableCount)) {
             if runs, settings.capturesAutomatically, settings.avoidsDuplicates { await session.learnSheets() }
         }
@@ -211,36 +219,35 @@ struct ScanView: View {
     }
 }
 
-/// Haken auf der aufgenommenen Seite. Ab jetzt prüft die App Ecken, Licht und Ausrichtung im Hintergrund.
+/// Haken auf der aufgenommenen Seite; ab jetzt prüft die App Ecken, Licht und Ausrichtung im Hintergrund. Bei einem schon
+/// gescannten Blatt steht hier der Hinweis darauf.
 private struct CaptureConfirmation: View {
     struct Moment: Equatable {
-        /// Negativ, wenn das Blatt schon gescannt ist und deshalb nicht aufgenommen wurde.
-        var number: Int; var center: CGPoint?
-        var isDuplicate: Bool { number < 0 }
+        var number: Int
+        /// Das Blatt ist schon gescannt und wurde deshalb nicht aufgenommen.
+        var isDuplicate = false
+        var center: CGPoint?
+        var start = Date.now
     }
     let moment: Moment?
     @State private var size = CGSize(width: 240, height: 110)
 
     var body: some View {
         GeometryReader { proxy in
-            if let moment, moment.isDuplicate {
-                Image(systemName: ScanView.duplicateSymbol).font(.system(size: 25, weight: .semibold)).foregroundStyle(.white).frame(width: 64, height: 64).background(.black.opacity(0.55), in: .circle)
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-                    .position(place(moment.center, in: proxy))
-                    .transition(.opacity)
-                    .accessibilityLabel("Blatt schon gescannt")
-                    .onAppear { AccessibilityNotification.Announcement(String(localized: "Blatt schon gescannt")).post() }
-            } else if let moment {
+            if let moment {
+                let text: LocalizedStringResource = moment.isDuplicate ? "Blatt schon gescannt" : "Wird automatisch optimiert"
                 VStack(spacing: 12) {
-                    Image(systemName: "checkmark").font(.system(size: 29, weight: .bold)).foregroundStyle(.white).frame(width: 64, height: 64).background(.tint, in: .circle)
-                    Text("Wird automatisch optimiert").font(.subheadline.weight(.medium)).foregroundStyle(.white).multilineTextAlignment(.center)
-                        .padding(.horizontal, 14).padding(.vertical, 7).background(.black.opacity(0.55), in: .capsule)
+                    Image(systemName: moment.isDuplicate ? ScanView.duplicateSymbol : "checkmark").font(.system(size: moment.isDuplicate ? 25 : 29, weight: moment.isDuplicate ? .semibold : .bold))
+                        .foregroundStyle(.white).frame(width: 64, height: 64).background(moment.isDuplicate ? AnyShapeStyle(.black.opacity(0.62)) : AnyShapeStyle(.tint), in: .circle)
+                    Text(text).font(.subheadline.weight(.medium)).foregroundStyle(.white).multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 7).background(.black.opacity(moment.isDuplicate ? 0.62 : 0.55), in: .capsule)
                 }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
                 .position(place(moment.center, in: proxy))
+                .id(moment.isDuplicate)
                 .transition(.opacity)
                 .accessibilityElement(children: .combine)
-                .onAppear { AccessibilityNotification.Announcement(String(localized: "Wird automatisch optimiert")).post() }
+                .onAppear { AccessibilityNotification.Announcement(String(localized: text)).post() }
             }
         }
         .allowsHitTesting(false)
