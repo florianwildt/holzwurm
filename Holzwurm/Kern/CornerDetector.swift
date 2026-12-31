@@ -133,8 +133,13 @@ enum CornerDetector {
         for found in await foregrounds(base, handler) { masks.append((found.mask, found.source)) }
         if masks.count > 1, masks[0].source == .page, masks[0].mask.overlap(masks[1].mask) < 0.985, let both = masks[0].mask.intersection(masks[1].mask) { masks.append((both, .both)) }
         var candidates = masks.compactMap { entry -> Candidate? in
-            guard let found = PageOutline.quad(from: entry.mask, aspect: aspect) else { return nil }
-            let fit = edges.fitted(found.quad), quad = fit?.quad ?? found.quad
+            guard var found = PageOutline.quad(from: entry.mask, aspect: aspect) else { return nil }
+            var fit = edges.fitted(found.quad)
+            // Läuft ein Kabel oder eine Tischfuge in eine Ecke, rutscht sie an deren Ende. So dünne Anhängsel sind kein Papier.
+            if let bare = PageMask(cleaned: entry.mask.inside), let other = PageOutline.quad(from: bare, aspect: aspect), other.quad.distance(to: found.quad) >= 0.015,
+               let bareFit = edges.fitted(other.quad), bareFit.quad.distance(to: fit?.quad ?? found.quad) >= 0.015,
+               bareFit.support + 0.5 * other.regularity > (fit?.support ?? 0) + 0.5 * found.regularity - 0.01 { (found, fit) = (other, bareFit) }
+            let quad = fit?.quad ?? found.quad
             var candidate = Candidate(quad: quad, support: fit?.support ?? 0, regularity: found.regularity, step: PageOutline.step(quad), source: entry.source, isEven: isEven)
             candidate.score = candidate.support + 0.5 * candidate.regularity - candidate.stepPenalty + candidate.trust
             return candidate

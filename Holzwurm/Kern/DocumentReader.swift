@@ -92,6 +92,7 @@ enum DocumentReader {
         let isInDomain = key.count > 3 && fingerprints(lines).contains { $0.contains(".") && simplified(String($0.split(separator: ".").first ?? "")).contains(key) }
         if !isInDomain, isTillText(answer) { return (details.issuer, false) }
         // „Ignitisi“ statt „ignitis“: derselbe Name, nur anders gelesen.
+        if shape(key) == shape(current) { return (details.issuer, false) }
         if current.count >= 3, abs(key.count - current.count) <= 2, key.contains(current) || current.contains(key) { return (details.issuer, false) }
         if let company = details.companies.first(where: { simplified($0) == key }) { return (company, false) }
         guard details.companies.isEmpty, current.count < 3 || !key.contains(current) && !current.contains(key) else { return (details.issuer, false) }
@@ -337,7 +338,7 @@ enum DocumentReader {
                 let text = value.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: lead, with: "", options: [.regularExpression, .caseInsensitive])
                 let german = legalForm.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)).flatMap { Range($0.range(at: 1), in: text) }.map { String(text[$0]) }
                 guard let found = (isForeignText ? ForeignWords.companyName(in: text) : nil) ?? german ?? sender(in: line).flatMap({ cleaned($0) == cleaned(text) ? $0 : nil }) else { continue }
-                let name = cleaned(found), key = simplified(name)
+                let name = cleaned(found), key = simplified(name), group = shape(key)
                 guard key.count >= 2, domains.contains(where: { $0.contains(key) }) || !isAccountBank(found, in: lines) else { continue }
                 var score = 1.5
                 if line.box.midY < 0.2 { score += 1.5 }
@@ -352,10 +353,10 @@ enum DocumentReader {
                 if (0.1...0.4).contains(line.box.midY), line.box.minX < 0.5, isAddress, line.text == part { score -= 2 }
                 if isRecipient(line, in: lines, isForeign: isForeignText) { score -= 4 } else if isSupplier(line, in: lines) { score += 3 }
                 if isForeignText, ForeignWords.contains(ForeignWords.folded(line.text), ForeignWords.software) { score -= 3 }
-                if line.text != part || !isAddressed(index, in: lines, isForeign: isForeignText) || isSupplier(line, in: lines) { unaddressed.insert(key) }
-                scores[key, default: 0] += score
+                if line.text != part || !isAddressed(index, in: lines, isForeign: isForeignText) || isSupplier(line, in: lines) { unaddressed.insert(group) }
+                scores[group, default: 0] += score
                 // Kleingedrucktes wird öfter verlesen, deshalb gilt die größte Schreibweise.
-                if line.box.height > names[key]?.height ?? 0 { names[key] = (name, line.box.height) }
+                if line.box.height > names[group]?.height ?? 0 { names[group] = (name, line.box.height) }
             }
         }
         var company: (name: String?, isSure: Bool, others: [String])?, addressee: TextLine?
@@ -415,6 +416,11 @@ enum DocumentReader {
 
     private static func cleaned(_ name: String) -> String {
         name.trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:·•|-–\"'*"))
+    }
+
+    /// Gleich für Schreibweisen, die die Texterkennung verwechselt: „Pfefferkom“ und „Pfefferkorn“ sind auf einem Beleg derselbe Name.
+    private static func shape(_ key: String) -> String {
+        key.replacing("rn", with: "m").replacing("vv", with: "w").replacing(#/[i1]/#, with: "l").replacing("0", with: "o")
     }
 
     static func simplified(_ name: String) -> String {
