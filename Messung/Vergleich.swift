@@ -91,10 +91,10 @@ func locate(_ scan: CGImage, in photo: CGImage, _ known: Words? = nil) async -> 
 }
 func json(_ row: [String: Any]) -> String { String(data: try! JSONSerialization.data(withJSONObject: row, options: .sortedKeys), encoding: .utf8)! }
 func median(_ v: [Double]) -> Double { let s = v.sorted(); return s.isEmpty ? .nan : (s[(s.count-1)/2] + s[s.count/2]) / 2 }
-func pages(_ url: URL) -> [CGImage] {
+func pages(_ url: URL, long: CGFloat = 2400) -> [CGImage] {
   guard url.pathExtension.lowercased() == "pdf", let pdf = CGPDFDocument(url as CFURL) else { return ImageTools.load(url).map { [$0] } ?? [] }
   return (1...max(1, pdf.numberOfPages)).compactMap { pdf.page(at: $0) }.map { page in
-    let box = page.getBoxRect(.cropBox), swap = page.rotationAngle % 180 != 0, k = 2400 / max(box.width, box.height), w = Int((swap ? box.height : box.width) * k), h = Int((swap ? box.width : box.height) * k)
+    let box = page.getBoxRect(.cropBox), swap = page.rotationAngle % 180 != 0, k = long / max(box.width, box.height), w = Int((swap ? box.height : box.width) * k), h = Int((swap ? box.width : box.height) * k)
     let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h)); c.interpolationQuality = .high
     c.scaleBy(x: k, y: k); if page.rotationAngle != 0 { c.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(x: 0, y: 0, width: CGFloat(w) / k, height: CGFloat(h) / k), rotate: 0, preserveAspectRatio: true)) } else { c.translateBy(x: -box.minX, y: -box.minY) }
@@ -105,6 +105,8 @@ func cut(_ image: CGImage, _ c: [CGPoint]) -> CGImage {
   let f = CIFilter.perspectiveCorrection(), w = CGFloat(image.width), h = CGFloat(image.height); func P(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * w, y: (1 - p.y) * h) }
   f.inputImage = CIImage(cgImage: image); f.topLeft = P(c[0]); f.topRight = P(c[1]); f.bottomRight = P(c[2]); f.bottomLeft = P(c[3])
   return ImageTools.context.createCGImage(f.outputImage!, from: f.outputImage!.extent.integral)! }
+
+func scanFiles(_ dir: URL) -> [URL] { try! FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { ["pdf","jpg","jpeg","png","heic"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending } }
 
 @main struct Compare { static func main() async {
   let a = CommandLine.arguments
@@ -129,10 +131,28 @@ func cut(_ image: CGImage, _ c: [CGPoint]) -> CGImage {
         let e = error(f.corners, q.corners) * 100; off.append(e); print(i, name, d.scene, String(format: "Abweichung %.3f %%, %d Ausschnitte, Rest %.2f px", e, f.patches, f.residual)) } }
     let s = off.sorted(); print(String(format: "Verfahren: %d Scans, Median %.3f %%, 95 %% unter %.3f %%, höchstens %.3f %%, nicht zugeordnet %d", s.count, median(s), s[Int(Double(s.count - 1) * 0.95)], s.last!, lost))
   case "werten": // werten <erste Nummer> <Anzahl> <Ordner der App> <Teil> <Teile>: Dateien in Namensfolge, PDF-Seiten der Reihe nach
-    let dir = URL(fileURLWithPath: a[4]), files = try! FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { ["pdf","jpg","jpeg","png","heic"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-    let scans = files.flatMap(pages), n = Int(a[3])!
+    let dir = URL(fileURLWithPath: a[4]), files = scanFiles(dir)
+    let scans = files.flatMap { pages($0) }, n = Int(a[3])!
     guard scans.count == n else { FileHandle.standardError.write("Erwartet \(n) Seiten, gefunden \(scans.count)\n".data(using: .utf8)!); exit(1) }
     for k in stride(from: Int(a[5])!, to: n, by: Int(a[6])!) { let i = Int(a[2])! + k, d = make(i), f = await locate(scans[k], in: d.photo)
       print(json(["i": i, "app": dir.lastPathComponent, "scene": d.scene, "type": d.type.rawValue, "truth": flat(d.truth), "found": flat(f?.corners), "err": f.map { error($0.corners, d.truth) as Any } ?? NSNull(), "patches": f?.patches ?? 0, "residual": f?.residual ?? 0])) }
-  default: print("bilder | probe | werten") }
+  case "druck": makePrint(URL(fileURLWithPath: a[2])) // druck <PDF>
+  case "papier": // papier <Druckbogen> <Ordner der App> <Teil> <Teile>
+    let refs = await references(URL(fileURLWithPath: a[2])), dir = URL(fileURLWithPath: a[3]), scans = scanFiles(dir).flatMap { pages($0) }
+    for k in stride(from: Int(a[4])!, to: scans.count, by: Int(a[5])!) {
+      let n = await identify(scans[k], refs), f: Fit? = if let n { await locate(scans[k], in: refs[n].image, refs[n].words) } else { nil }
+      print(json(["seite": k + 1, "app": dir.lastPathComponent, "blatt": n.map { $0 + 1 as Any } ?? NSNull(), "lage": n.map { sheets[$0].place as Any } ?? NSNull(), "found": flat(f?.corners), "err": f.map { paperError($0.corners) as Any } ?? NSNull(), "patches": f?.patches ?? 0, "residual": f?.residual ?? 0])) }
+  case "papierprobe": // papierprobe <Druckbogen> <Teil> <Teile>: Scans mit bekanntem Schnittfehler, auch über den Rand hinaus
+    let refs = await references(URL(fileURLWithPath: a[2]))
+    for n in stride(from: Int(a[3])!, to: refs.count, by: Int(a[4])!) {
+      let r = refs[n].image, m = 200, w = r.width + 2 * m, h = r.height + 2 * m; var g = RNG(s: UInt64(n))
+      let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      c.setFillColor(CGColor(gray: 0.4, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h)); c.draw(r, in: CGRect(x: m, y: m, width: r.width, height: r.height))
+      let q = Quad.full.corners.map { CGPoint(x: $0.x + .random(in: -0.04...0.04, using: &g), y: $0.y + .random(in: -0.04...0.04, using: &g)) }
+      let shot = cut(c.makeImage()!, q.map { CGPoint(x: ($0.x * CGFloat(r.width) + CGFloat(m)) / CGFloat(w), y: ($0.y * CGFloat(r.height) + CGFloat(m)) / CGFloat(h)) })
+      let scan = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(ImageTools.jpeg(ImageTools.scaled(ImageTools.grayscale(ImageTools.rotated(shot, quarterTurns: n % 4)), maxDimension: 1600), quality: 0.5)! as CFData, nil)!, 0, nil)!
+      let hit = await identify(scan, refs); guard hit == n, let f = await locate(scan, in: r, refs[n].words) else { print(n + 1, "nicht zugeordnet", hit.map { $0 + 1 } ?? 0); continue }
+      let gap = paperGap(f.corners, q)
+      print(n + 1, String(format: "Schnittfehler %.2f %%, gemessen %.2f %%, Abweichung %.3f %%", paperError(q) * 100, paperError(f.corners) * 100, gap * 100)) }
+  default: print("bilder | probe | werten | druck | papier | papierprobe") }
 } }

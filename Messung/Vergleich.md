@@ -42,3 +42,18 @@ Messung und Auswertung hat Claude (Opus 5.6) durchgeführt, keine unabhängige S
 
 - [vergleich.sh](vergleich.sh): Testfotos erzeugen und Exporte auswerten
 - [Ergebnisse/vergleich-5000-24.jsonl](Ergebnisse/vergleich-5000-24.jsonl): Rohdaten, eine Zeile je Bild und App
+
+## Runde 2: echtes Papier, noch nicht gemessen
+
+Zehn gedruckte Belege, mit der Kamera gescannt in Holzwurm, Scanner Pro, QuickScan, „Dateien“ und „Notizen“. Vorlage ist [Druckbogen.pdf](Druckbogen.pdf), Seite 1 ist der Laufzettel.
+
+Vor der Messung festgelegt:
+
+- **Richtig** ist ein Blatt, wenn alle vier Ecken höchstens 1,5 % der Blattdiagonale neben der Papierecke liegen, auf A4 also 5,5 mm. Bezugsgröße ist hier das Blatt, in Runde 1 war es das Foto; die Prozentwerte beider Runden sind deshalb nicht direkt vergleichbar.
+- Gezählt wird der erste Scan jedes Blatts ohne Korrektur von Hand. Eine Seite, die sich nicht zuordnen lässt, wird angesehen und mit Grund aufgeführt, nicht stillschweigend weggelassen.
+- Blatt 7 (umgeknickte Ecke) steht getrennt, weil die Apps die Aufgabe dort verschieden verstehen können.
+- Drucker versetzen den Inhalt oft um 1 bis 2 mm, also bis etwa 0,5 %. Das trifft alle Apps gleich. Unterschiede im Median unter 0,5 % gelten deshalb nicht als Vorsprung.
+- Zerknülltes und gefaltetes Papier ist nicht eben, dort ist die Messung ungenauer als auf glatten Blättern.
+- Zehn Blätter zeigen nur große Unterschiede sicher.
+
+An zehn Prüfscans mit bekanntem Schnittfehler wich die Auswertung höchstens 0,038 % ab, alle Blätter wurden richtig zugeordnet. Diese Prüfscans waren berechnet, nicht fotografiert. Programm: [Papier.swift](Papier.swift).
