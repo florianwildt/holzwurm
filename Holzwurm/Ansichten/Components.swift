@@ -11,9 +11,10 @@ struct GlassButton: View {
 
 struct GlassIcon: View {
     let symbol: String
+    var isOn = false
     var body: some View {
         Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(width: 46, height: 46).contentShape(.circle)
-            .glassEffect(.regular.interactive(), in: .circle)
+            .glassEffect(isOn ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .circle)
     }
 }
 

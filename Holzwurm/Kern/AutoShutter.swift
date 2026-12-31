@@ -4,7 +4,7 @@ import CoreGraphics
 /// setzt sie kurz aus, zählt jeder Umriss für sich weiter; nur wenn die Kamera sich bewegt, beginnt die Zählung neu.
 struct AutoShutter {
     /// Was beim letzten Bild geschah, für das Protokoll der Aufnahme.
-    enum Step: String, Sendable { case counting = "zählt", newPlace = "neue Lage", unsure = "unsicher", focusing = "stellt scharf", blurred = "unscharf", tooSmall = "zu klein", noPage = "kein Blatt", alreadyCaptured = "schon aufgenommen" }
+    enum Step: String, Sendable { case counting = "zählt", newPlace = "neue Lage", unsure = "unsicher", focusing = "stellt scharf", blurred = "unscharf", tooSmall = "zu klein", noPage = "kein Blatt", alreadyCaptured = "schon aufgenommen", sameSheet = "gleiches Blatt" }
     private(set) var step = Step.noPage
     /// 0 bis 1; bei 1 wird aufgenommen.
     private(set) var progress = 0.0
@@ -17,14 +17,24 @@ struct AutoShutter {
     private var elsewhere = 0, missing = 0
     /// Von Hand aufgenommen, bevor eine Lage feststand: Die nächste gefundene ist dieselbe Seite.
     private var awaitsCaptured = false
+    /// Am Inhalt als Blatt des laufenden Scans erkannt; gewartet wird wie nach einer Aufnahme.
+    private var isSameSheet = false
+
+    var isHeld: Bool { !captured.isEmpty }
 
     mutating func reset() { self = AutoShutter() }
 
     /// Nach jeder Aufnahme, auch von Hand: Dieselbe Seite kommt nicht noch einmal.
     mutating func didCapture() {
-        captured = sightings.map(\.quad); awaitsCaptured = captured.isEmpty
+        captured = sightings.map(\.quad); awaitsCaptured = captured.isEmpty; isSameSheet = false
         sightings = []; progress = 0; elsewhere = 0; missing = 0
     }
+
+    /// Das Blatt im Bild ist schon im Scan.
+    mutating func hold() { didCapture(); isSameSheet = true }
+
+    /// An der Stelle der aufgenommenen Seite liegt jetzt eine andere.
+    mutating func release() { captured = []; awaitsCaptured = false; isSameSheet = false }
 
     /// Springt die Erkennung, ändern sich meist nur ein oder zwei Ecken; bewegt sich die Seite, wandern mindestens drei.
     private static func moved(from old: Quad, to new: Quad) -> Bool {
@@ -53,7 +63,7 @@ struct AutoShutter {
         }
         if !captured.isEmpty {
             follow(finding)
-            guard captured.isEmpty else { step = .alreadyCaptured; return }
+            guard captured.isEmpty else { step = isSameSheet ? .sameSheet : .alreadyCaptured; return }
         }
         for i in sightings.indices { sightings[i].age += 1 }
         sightings.removeAll { $0.age > 4 }

@@ -24,6 +24,8 @@ import UIKit
     var isUnreadable = false
     @ObservationIgnored var finished: FinishedPage?
     var finishedKey: Key?
+    /// Das fertige Foto ist für die Wiedererkennung gelesen.
+    @ObservationIgnored fileprivate var isLearned = false
     /// Fehlgeschlagene Texterkennungen in Folge; 0, sobald die Seite vollständig gelesen ist, auch wenn sie leer ist.
     var failedReads = 0
     @ObservationIgnored fileprivate var nextRead = Date.distantPast
@@ -85,6 +87,8 @@ import UIKit
     @ObservationIgnored private let folder: URL
     let settings: AppSettings
     let library: Library
+    /// Blätter dieses Scans, damit die Automatik keines doppelt aufnimmt.
+    @ObservationIgnored let sheets = SheetMemory()
 
     struct MatchID: Equatable { var page: UUID; var index: Int }
     private struct PageState: Equatable { var id: UUID; var recipe: PageRecipe }
@@ -108,11 +112,32 @@ import UIKit
 
     // MARK: Seiten
 
-    func add(_ data: Data, report: CaptureReport? = nil) {
+    func add(_ data: Data, report: CaptureReport? = nil, print: SheetPrint? = nil) {
         let id = UUID(), url = folder.appendingPathComponent("\(id.uuidString).jpg")
         do { try data.write(to: url, options: .atomic) } catch { problem = error.localizedDescription; return }
         append(id, url, report)
         currentID = id
+        let ids = Set(pages.map(\.id)), sheets = sheets
+        Task { await sheets.setPages(ids); if let print { await sheets.learn(print, for: id) } }
+    }
+
+    /// Liest die Seiten, die die Kamera noch nicht wiedererkennt. Läuft nur, solange die Kamera offen ist.
+    func learnSheets() async {
+        await sheets.setPages(Set(pages.map(\.id)))
+        while !Task.isCancelled, let page = pages.first(where: { !$0.isLearned && $0.preview != nil && !$0.isUnreadable }) {
+            let url = page.original, quad = page.recipe.quad
+            let print = await Self.sheetPrint(url, quad)
+            page.isLearned = true
+            if let print { await sheets.learn(print, for: page.id) }
+        }
+    }
+
+    /// Seiten, deren Ecken feststehen; ändert sich die Zahl, gibt es Neues zu lesen.
+    var learnableCount: Int { pages.count { $0.preview != nil } }
+
+    @concurrent nonisolated private static func sheetPrint(_ url: URL, _ quad: Quad) async -> SheetPrint? {
+        guard let image = ImageTools.load(url, maxDimension: 1600) else { return nil }
+        return await SheetPrint.read(image, quad)
     }
 
     /// Fügt vorhandene Fotos in ihrer Reihenfolge an und zeigt das erste davon.

@@ -14,8 +14,13 @@ import UIKit
     private(set) var captureCount = 0
     private(set) var isCapturing = false
     var capturesAutomatically = true { didSet { if capturesAutomatically != oldValue { shutter.reset(); progress = 0 } } }
+    /// Die Automatik nimmt kein Blatt auf, das in `sheets` schon vorkommt.
+    var avoidsDuplicates = false { didSet { if avoidsDuplicates != oldValue { check = SheetCheck(); if !avoidsDuplicates, shutter.step == .sameSheet { shutter.release() } } } }
+    @ObservationIgnored var sheets: SheetMemory?
+    /// Zählt, wie oft ein schon gescanntes Blatt erkannt wurde.
+    private(set) var duplicateCount = 0
     var flash = FlashSetting.auto { didSet { if flash != .auto { setLight(false) } } }
-    @ObservationIgnored var onPhoto: ((Data, CaptureReport?) -> Void)?
+    @ObservationIgnored var onPhoto: ((Data, CaptureReport?, SheetPrint?) -> Void)?
     @ObservationIgnored var onQuad: ((Quad?) -> Void)?
     /// Der genaue Blick läuft: ungefähre Lage, falls bekannt; `isOn` ist falsch, sobald er fertig ist.
     @ObservationIgnored var onSearch: ((_ isOn: Bool, Quad?) -> Void)?
@@ -37,6 +42,10 @@ import UIKit
 
     @ObservationIgnored private var shutter = AutoShutter()
     @ObservationIgnored private var log = CaptureLog()
+    @ObservationIgnored private var check = SheetCheck()
+    @ObservationIgnored private var sheetPrint: SheetPrint?
+    /// Letzte Aufnahme oder letzter Hinweis auf ein gleiches Blatt.
+    @ObservationIgnored private var lastNotice = 0.0
     @ObservationIgnored private var report: CaptureReport?
     /// Lage der Seite im letzten Bild, für die Schärfe des Fotos.
     @ObservationIgnored private var lastQuad: Quad?
@@ -62,6 +71,7 @@ import UIKit
             self.device = device
             isConfigured = true
             frames.onResult = { [weak self] finding, result, sharpness in Task { @MainActor in self?.receive(finding, result, sharpness) } }
+            frames.onPrint = { [weak self] print in Task { @MainActor in await self?.receive(print) } }
             let session = session, output = output, frames = frames
             let ready = await withCheckedContinuation { continuation in
                 queue.async { continuation.resume(returning: Self.configure(session, device, output, frames)) }
@@ -83,7 +93,7 @@ import UIKit
         wantsToRun = false
         keepRejected()
         setLight(false); blurStart = nil; lastQuad = nil
-        shutter.reset(); progress = 0; tracker = QuadTracker(); log = CaptureLog(); searchStart = nil; onQuad?(nil); onSearch?(false, nil)
+        shutter.reset(); check = SheetCheck(); progress = 0; tracker = QuadTracker(); log = CaptureLog(); searchStart = nil; onQuad?(nil); onSearch?(false, nil)
         frames.reset()
         let session = session
         queue.async { if session.isRunning { session.stopRunning() } }
@@ -143,6 +153,7 @@ import UIKit
         guard session.isRunning, let connection = output.connection(with: .video) else { return }
         isCapturing = true
         report = log.finish(at: CACurrentMediaTime(), isAutomatic: isAutomatic, wasWaiting: capturesAutomatically, isRetake: !rejected.isEmpty)
+        sheetPrint = check.print
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
         settings.maxPhotoDimensions = output.maxPhotoDimensions
         settings.photoQualityPrioritization = .balanced
@@ -186,11 +197,12 @@ import UIKit
         // Schlägt die Wiederholung fehl, bleibt das beste bisherige Foto.
         if data == nil, let best = rejected.max(by: { $0.sharpness < $1.sharpness }) { data = best.data; report = best.report }
         rejected = []; blurStart = nil
-        shutter.didCapture(); progress = 0
+        shutter.didCapture(); check.didCapture(); progress = 0
+        lastNotice = CACurrentMediaTime()
         guard let data else { return }
         captureCount += 1
-        onPhoto?(data, report)
-        report = nil
+        onPhoto?(data, report, sheetPrint)
+        report = nil; sheetPrint = nil
     }
 
     /// Ist die Seite weg, bevor ein schärferes Foto gelang, bleibt das beste bisherige. Verloren geht keine Seite.
@@ -198,7 +210,8 @@ import UIKit
         guard !isCapturing, let best = rejected.max(by: { $0.sharpness < $1.sharpness }) else { return }
         rejected = []; blurStart = nil
         captureCount += 1
-        onPhoto?(best.data, best.report)
+        onPhoto?(best.data, best.report, sheetPrint)
+        sheetPrint = nil
     }
 
     private func receive(_ quick: CornerDetector.Finding?, _ result: LiveOutline.Result, _ sharpness: CGFloat?) {
@@ -223,7 +236,25 @@ import UIKit
         log.note(at: CACurrentMediaTime(), quick: quick, result: result, shutter: shutter, sharpness: sharpness, brightness: brightness, isLit: isLit)
         guard capturesAutomatically else { return }
         progress = shutter.progress
-        if progress >= 1 { capture(isAutomatic: true) }
+        let now = CACurrentMediaTime()
+        if avoidsDuplicates, finding != nil, check.wantsRead(at: now, progress: progress, isHeld: shutter.isHeld) { frames.readSheet() }
+        if progress >= 1, !avoidsDuplicates || check.allowsCapture(at: now) { capture(isAutomatic: true) }
+    }
+
+    /// Inhalt des Blatts im Bild, gelesen neben der laufenden Randerkennung.
+    private func receive(_ print: SheetPrint?) async {
+        var verdict = SheetPrint.Verdict.unclear
+        if let print, let sheets { verdict = await sheets.verdict(on: print) }
+        guard let decision = check.didRead(print, verdict), avoidsDuplicates, capturesAutomatically, !isCapturing else { return }
+        switch decision {
+        case .release: shutter.release()
+        case .hold:
+            shutter.hold(); progress = 0
+            // Gleich nach der Aufnahme bewegt sich oft nur die Hand; dann und bei Wiederholungen bleibt der Hinweis aus.
+            let now = CACurrentMediaTime()
+            if now - lastNotice > 3 { duplicateCount += 1 }
+            lastNotice = now
+        }
     }
 
     /// Hält die Automatik auf, solange die Seite unscharf ist, und stellt auf sie scharf. Hilft das nicht gleich, kommt Licht
@@ -307,6 +338,8 @@ import UIKit
 /// Reicht einzelne Bilder an die Randerkennung; ist sie noch beschäftigt, werden Bilder übersprungen.
 private final class FrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     var onResult: (@Sendable (CornerDetector.Finding?, LiveOutline.Result, CGFloat?) -> Void)?
+    var onPrint: (@Sendable (SheetPrint?) -> Void)?
+    private var readsSheet = false
     private let live = LiveOutline()
     private let lock = NSLock()
     private var isBusy = false
@@ -315,6 +348,18 @@ private final class FrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferD
 
     func setQuarterTurns(_ turns: Int) { lock.withLock { quarterTurns = turns } }
     func reset() { Task { await live.reset() } }
+    /// Liest das Blatt im nächsten Bild, in dem es sicher gefunden ist.
+    func readSheet() { lock.withLock { readsSheet = true } }
+
+    private func readSheet(_ frame: CVPixelBuffer, _ quad: Quad, _ turns: Int) {
+        guard lock.withLock({ defer { readsSheet = false }; return readsSheet }) else { return }
+        // Eine Kopie, damit die Kamera ihren Bildspeicher gleich zurückbekommt.
+        let picture = CIImage(cvPixelBuffer: frame), copy = ImageTools.context.createCGImage(picture, from: picture.extent)
+        Task.detached(priority: .userInitiated) { [self] in
+            guard let copy else { onPrint?(nil); return }
+            onPrint?(await SheetPrint.read(ImageTools.rotated(copy, quarterTurns: turns), quad.rotated(turns)))
+        }
+    }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let time = sampleBuffer.presentationTimeStamp.seconds
@@ -325,7 +370,10 @@ private final class FrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferD
             let finding = await CornerDetector.quick(frame), turns = lock.withLock { quarterTurns }
             let result = await live.update(finding, in: CIImage(cvPixelBuffer: frame), quarterTurns: turns)
             var sharpness: CGFloat?
-            if case .found(let page?) = result, let gray = GrayBitmap(frame, maxDimension: 1440) { sharpness = Sharpness.measure(page.quad, in: gray) }
+            if case .found(let page?) = result {
+                if let gray = GrayBitmap(frame, maxDimension: 1440) { sharpness = Sharpness.measure(page.quad, in: gray) }
+                readSheet(frame, page.quad, turns)
+            }
             lock.withLock { isBusy = false }
             onResult?(finding, result, sharpness)
         }

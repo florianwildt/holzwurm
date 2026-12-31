@@ -47,6 +47,8 @@ struct DocumentSort: Equatable {
     var fillsCorners: Bool { didSet { store.set(fillsCorners, forKey: "fillsCorners") } }
     var copiesToCloud: Bool { didSet { store.set(copiesToCloud, forKey: "copiesToCloud") } }
     var startScreen: StartScreen { didSet { store.set(startScreen.rawValue, forKey: "startScreen") } }
+    /// Die Automatik nimmt ein Blatt, das im laufenden Scan schon vorkommt, nicht noch einmal auf.
+    var avoidsDuplicates: Bool { didSet { store.set(avoidsDuplicates, forKey: "avoidsDuplicates") } }
     var keepsOriginals: Bool { didSet { store.set(keepsOriginals, forKey: "keepsOriginals") } }
 
     var sort: DocumentSort { didSet { store.set(sort.key.rawValue, forKey: "sortKey"); store.set(sort.isAscending, forKey: "sortIsAscending") } }
@@ -56,7 +58,7 @@ struct DocumentSort: Equatable {
     var usesCloud: Bool { copiesToCloud && Self.cloudIsAvailable }
 
     init() {
-        store.register(defaults: ["capturesAutomatically": false, "compression": Compression.balanced.rawValue, "fillsCorners": true, "copiesToCloud": true, "keepsOriginals": true])
+        store.register(defaults: ["capturesAutomatically": false, "compression": Compression.balanced.rawValue, "fillsCorners": true, "copiesToCloud": true, "keepsOriginals": true, "avoidsDuplicates": true])
         capturesAutomatically = store.bool(forKey: "capturesAutomatically")
         color = store.string(forKey: "color").flatMap(PageColor.init) ?? .color
         flash = store.string(forKey: "flash").flatMap(FlashSetting.init) ?? .auto
@@ -65,6 +67,7 @@ struct DocumentSort: Equatable {
         fillsCorners = store.bool(forKey: "fillsCorners")
         copiesToCloud = store.bool(forKey: "copiesToCloud")
         startScreen = store.string(forKey: "startScreen").flatMap(StartScreen.init) ?? .camera
+        avoidsDuplicates = store.bool(forKey: "avoidsDuplicates")
         keepsOriginals = store.bool(forKey: "keepsOriginals")
         sort = DocumentSort(key: store.string(forKey: "sortKey").flatMap(SortKey.init) ?? .date, isAscending: store.bool(forKey: "sortIsAscending"))
     }

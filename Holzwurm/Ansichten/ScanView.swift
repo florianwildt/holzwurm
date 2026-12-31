@@ -20,6 +20,8 @@ struct ScanView: View {
     @State private var isWide = false
     @State private var confirmation: CaptureConfirmation.Moment?
 
+    private struct Learning: Equatable { var isOn: Bool; var count: Int }
+
     /// Steht die Systemleiste senkrecht am Rand, liegen Zurück, Fotoimport und Einstellungen dort.
     private var usesToolbar: Bool { toolbarEdge != nil }
     private var runs: Bool { isActive && !picksPhotos && !isImporting && scenePhase != .background }
@@ -31,7 +33,10 @@ struct ScanView: View {
             if sizeClass == .regular, isWide {
                 // Aufgeklappt teilt das System die Bedienung am Falz: links einstellen, rechts auslösen.
                 ArrangementView {
-                    HStack(spacing: 10) { flash; modes }.frame(height: 72).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.horizontal, 22).padding(.vertical, 8)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 10) { flash; duplicates }
+                        modes.frame(height: 72)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.horizontal, 22).padding(.vertical, 8)
                 } secondary: {
                     VStack {
                         HStack { Spacer(); tools }
@@ -44,7 +49,7 @@ struct ScanView: View {
                 .ignoresSafeArea(.container, edges: .trailing)
             } else {
                 VStack(spacing: 14) {
-                    HStack { flash; Spacer(); tools }
+                    HStack(spacing: 10) { flash; duplicates; Spacer(); tools }
                     Spacer()
                     modes
                     trigger
@@ -63,10 +68,15 @@ struct ScanView: View {
             guard confirmation != nil, (try? await Task.sleep(for: .seconds(1.4))) != nil else { return }
             withAnimation(.easeOut(duration: 0.3)) { confirmation = nil }
         }
-        .onAppear { camera.onPhoto = { session.add($0, report: $1) }; apply() }
+        .onAppear { camera.onPhoto = { session.add($0, report: $1, print: $2) }; camera.sheets = session.sheets; apply() }
         .onDisappear { camera.stop(); confirmation = nil }
         .onChange(of: settings.capturesAutomatically) { apply() }
         .onChange(of: settings.flash) { apply() }
+        .onChange(of: settings.avoidsDuplicates) { apply() }
+        .onChange(of: camera.duplicateCount) { withAnimation(.snappy(duration: 0.25)) { confirmation = .init(number: -camera.duplicateCount, center: camera.pageCenter) } }
+        .task(id: Learning(isOn: runs && settings.capturesAutomatically && settings.avoidsDuplicates, count: session.learnableCount)) {
+            if runs, settings.capturesAutomatically, settings.avoidsDuplicates { await session.learnSheets() }
+        }
         .photosPicker(isPresented: $picksPhotos, selection: $picked, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
         .onChange(of: picked) { if !picked.isEmpty { importPhotos() } }
         .task(id: runs) { if runs { await camera.start() } else { camera.stop() } }
@@ -78,6 +88,16 @@ struct ScanView: View {
             Picker("Blitz", selection: $settings.flash) { ForEach(FlashSetting.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) } }.pickerStyle(.inline)
         } label: { GlassIcon(symbol: settings.flash.symbol) }.buttonStyle(.plain).accessibilityLabel("Blitz").accessibilityValue(Text(settings.flash.title))
     }
+
+    /// Wirkt nur auf die Automatik; von Hand lässt sich jedes Blatt beliebig oft aufnehmen.
+    private var duplicates: some View {
+        @Bindable var settings = settings
+        return Button { settings.avoidsDuplicates.toggle() } label: { GlassIcon(symbol: Self.duplicateSymbol, isOn: settings.avoidsDuplicates && settings.capturesAutomatically) }
+            .buttonStyle(.plain).disabled(!settings.capturesAutomatically)
+            .accessibilityRepresentation { Toggle("Doppelte Seiten vermeiden", isOn: $settings.avoidsDuplicates).disabled(!settings.capturesAutomatically) }
+    }
+
+    fileprivate static let duplicateSymbol = "rectangle.on.rectangle.slash"
 
     @ViewBuilder private var tools: some View {
         if !usesToolbar {
@@ -133,13 +153,13 @@ struct ScanView: View {
         }
     }
 
-    private func apply() { camera.capturesAutomatically = settings.capturesAutomatically; camera.flash = settings.flash }
+    private func apply() { camera.capturesAutomatically = settings.capturesAutomatically; camera.flash = settings.flash; camera.avoidsDuplicates = settings.avoidsDuplicates }
 
     @ViewBuilder private var preview: some View {
         #if targetEnvironment(simulator)
         SimulatorPreview()
         #else
-        CameraPreview(camera: camera, isConfirming: confirmation != nil)
+        CameraPreview(camera: camera, isConfirming: confirmation.map { !$0.isDuplicate } ?? false)
         #endif
     }
 
@@ -193,13 +213,24 @@ struct ScanView: View {
 
 /// Haken auf der aufgenommenen Seite. Ab jetzt prüft die App Ecken, Licht und Ausrichtung im Hintergrund.
 private struct CaptureConfirmation: View {
-    struct Moment: Equatable { var number: Int; var center: CGPoint? }
+    struct Moment: Equatable {
+        /// Negativ, wenn das Blatt schon gescannt ist und deshalb nicht aufgenommen wurde.
+        var number: Int; var center: CGPoint?
+        var isDuplicate: Bool { number < 0 }
+    }
     let moment: Moment?
     @State private var size = CGSize(width: 240, height: 110)
 
     var body: some View {
         GeometryReader { proxy in
-            if let moment {
+            if let moment, moment.isDuplicate {
+                Image(systemName: ScanView.duplicateSymbol).font(.system(size: 25, weight: .semibold)).foregroundStyle(.white).frame(width: 64, height: 64).background(.black.opacity(0.55), in: .circle)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                    .position(place(moment.center, in: proxy))
+                    .transition(.opacity)
+                    .accessibilityLabel("Blatt schon gescannt")
+                    .onAppear { AccessibilityNotification.Announcement(String(localized: "Blatt schon gescannt")).post() }
+            } else if let moment {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark").font(.system(size: 29, weight: .bold)).foregroundStyle(.white).frame(width: 64, height: 64).background(.tint, in: .circle)
                     Text("Wird automatisch optimiert").font(.subheadline.weight(.medium)).foregroundStyle(.white).multilineTextAlignment(.center)

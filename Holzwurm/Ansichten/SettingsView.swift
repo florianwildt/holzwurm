@@ -32,6 +32,7 @@ struct SettingsView: View {
                         Picker("Dateigröße", selection: $settings.compression) { ForEach(Compression.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
                     }
                     Toggle("Umgeknickte Ecken füllen", isOn: $settings.fillsCorners)
+                    Toggle("Doppelte Seiten vermeiden", isOn: $settings.avoidsDuplicates)
                 }
                 Section("Ablage") {
                     Toggle(isOn: $settings.copiesToCloud) { Label { Text(verbatim: "iCloud Drive") } icon: { Image(systemName: "icloud") } }.disabled(!AppSettings.cloudIsAvailable)

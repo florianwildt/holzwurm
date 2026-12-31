@@ -356,3 +356,50 @@ Foto 46 ist so verwaschen, dass sich keine Kanten messen lassen; dort und auf fa
 Im Kamerabild gilt die niedrigere Grenze 0,45. Sie ist nur an verkleinerten Fotos geprüft, nicht an echten Kamerabildern; das Protokoll jeder Aufnahme enthält deshalb jetzt Schärfe und Helligkeit. In der Nachstellung löst die Automatik auf Reihe 5 bei 44 von 46 Seiten aus und hält nur 14 und 43 auf.
 
 **Ablauf:** Ist die Seite unscharf, stellt die Kamera auf sie scharf und schaltet bei mäßigem Licht das Dauerlicht zu, wenn der Blitz auf „Automatisch“ steht; bei Dunkelheit geht es sofort an. Nach acht Sekunden löst die Automatik trotzdem aus. Ein unscharfes Foto wird bis zu zweimal wiederholt, behalten wird das schärfste. Scharfstellen, Licht und Wiederholung sind auf dem iPhone noch nicht gemessen.
+
+## Doppelte Seiten vermeiden (31. Dezember 2026)
+
+Bisher galt eine Seite nur wegen ihrer Lage als schon aufgenommen. Bewegte sich die Hand oder die Kamera, nahm die Automatik dasselbe Blatt noch einmal auf. Jetzt liest sie das Blatt, bevor sie auslöst, und vergleicht es mit allen Seiten des laufenden Scans: gleiche Wörter an gleicher Stelle, unabhängig von Lage, Drehung und Abstand. Andere Zahlen, andere Wörter oder ausgefüllte Felder gelten als anderes Blatt. Seiten fast ohne Text vergleicht sie als kleines Bild. Bei Zweifeln liest sie bis zu dreimal und nimmt dann auf. Der Auslöser von Hand nimmt immer auf.
+
+**Ablauf in Echtzeit nachgestellt** (`doppelt.sh`), vierte Reihe, 39 Folgen aus einem Blatt, demselben Blatt aus anderem Winkel und dem nächsten Blatt, je 4,5 Sekunden:
+
+| | ausgeschaltet | eingeschaltet |
+|---|---|---|
+| erstes Blatt genau einmal aufgenommen | 39 von 39 | 39 von 39 |
+| dasselbe Blatt noch einmal aufgenommen | 35 von 39 | 2 von 39 |
+| nächstes Blatt aufgenommen | 35 von 39 | 39 von 39 |
+
+Das nächste Blatt kommt zuverlässiger, weil die App auch eine schon aufgenommene Stelle alle gut 1,2 Sekunden neu liest.
+
+**Einzelne Vergleiche** (`wiedererkennung.sh`), jedes Foto verkleinert als Kamerabild gegen alle anderen Fotos seiner Reihe. Die zehn Blätter haben fast denselben Vordruck. Mit den Reihen 1 bis 4 wurde entwickelt, Reihe 5 war vorher ungesehen:
+
+| Reihe 5, 46 Fotos | dasselbe Blatt erkannt | fremdes Blatt gesperrt |
+|---|---|---|
+| 1440 Punkte | 150 von 170 | 0 von 1900 |
+| 1080 Punkte | 137 von 170 | 0 von 1900 |
+| 1440 Punkte, künstlich unscharf und dunkel | 109 von 170 | 0 von 1900 |
+
+Auf den 159 Fotos der Reihen 1 bis 4 waren es 2271, 2077 und 1626 von 2396 erkannten Paaren und kein gesperrtes fremdes Blatt in je 22 726 Vergleichen.
+
+**Erzeugte Seiten**, je 30 Paare, ebenfalls zur Entwicklung benutzt:
+
+| Art | dasselbe Blatt erkannt | ähnliches fremdes Blatt gesperrt |
+|---|---|---|
+| gleicher Vordruck, andere Werte | 19 | 0 |
+| gleicher Vordruck, nur die Nummer um eins höher | 20 | 0 |
+| Formular, von Hand anders ausgefüllt | 12 | 0 |
+| leeres gegen ausgefülltes Formular | 22 | 0 |
+| gleicher Briefkopf, anderer Text | 28 | 0 |
+| Notiz in Schreibschrift | 25 | 0 |
+| Skizze | 13 | 0 |
+| Bild | 30 | 0 |
+| leeres Blatt | 0 | 0 |
+
+Grenzen:
+
+- Es gibt nur zehn verschiedene echte Blätter. Dass nichts Fremdes gesperrt wurde, heißt nicht, dass es nie vorkommt. Unterscheiden sich zwei Blätter nur in sehr kleiner Schrift, etwa in einer einzigen runden Ziffer, können sie als gleich gelten.
+- Leere Blätter erkennt die App nie als gleich, zarte Skizzen und schwer lesbare Handschrift oft nicht. Dort bleibt es beim bisherigen Verhalten.
+- Handschrift ist nur mit Schreibschriften nachgestellt. Gemessen wurde auf dem Mac, dort dauert das Lesen 0,1 bis 0,2 Sekunden; auf dem iPhone ist die Dauer nicht gemessen.
+- Das Protokoll jeder Aufnahme führt erkannte Blätter als „gleiches Blatt“.
+
+Dateien: [Wiedererkennung.swift](Wiedererkennung.swift), [wiedererkennung.sh](wiedererkennung.sh), [Doppelt.swift](Doppelt.swift), [doppelt.sh](doppelt.sh)
